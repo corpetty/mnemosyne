@@ -61,8 +61,10 @@ def fake_worker(tmp_path, monkeypatch):
 
     monkeypatch.setattr(mixer, "decode_audio", _decode)  # WAV only, no ffmpeg needed
     for spec in SPECS:
-        (spec.home(tmp_path) / "model").mkdir(parents=True)
-        (spec.home(tmp_path) / "installed").write_text("{}")
+        root = spec.home(tmp_path)
+        (root / "model").mkdir(parents=True)
+        (root / "model" / "config.json").write_text('{"model": "stand-in"}')
+        (root / "installed").write_text(json.dumps({"files": tts_install.manifest(root)}))
     return tmp_path
 
 
@@ -212,6 +214,27 @@ def test_verify_catches_a_changed_model_file(tmp_path):
     weights.write_bytes(b"tampered")
     with pytest.raises(tts_install.ModelMismatch):
         tts_install.verify(spec, tmp_path)
+
+
+@pytest.mark.parametrize("make", [kitten.KittenSynthesizer, qwen3.Qwen3Synthesizer])
+def test_the_worker_never_starts_on_a_model_that_changed(fake_worker, make):
+    async def go():
+        synth = make(fake_worker)
+        await synth.load()  # what the install recorded: it starts
+        await synth.unload()
+        (synth.root / "model" / "config.json").write_text('{"model": "someone else\'s"}')
+        with pytest.raises(tts_install.ModelMismatch, match=f"Install {synth.spec.title} again"):
+            await synth.load()
+        assert not synth.is_loaded()
+        (synth.root / "model" / "config.json").unlink()
+        with pytest.raises(tts_install.ModelMismatch, match="is missing"):
+            await synth.load()
+        (synth.root / "installed").write_text("{}")  # an install from before checksums
+        with pytest.raises(tts_install.ModelMismatch, match="no record"):
+            await synth.load()
+        assert not synth.is_loaded()
+
+    asyncio.run(go())
 
 
 def test_which_engine(tmp_path, monkeypatch):

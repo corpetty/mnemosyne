@@ -4,6 +4,7 @@ api/routes/voices.py). Voices are pitches here (tests/voice_fakes.py); nothing i
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 
 import numpy as np
@@ -256,6 +257,119 @@ def test_narrating_a_summary(client, ctx, fake_live_transcriber):
     assert client.get(f"/api/narrations/{nid}").json()["voice_id"] is None
     assert client.delete(f"/api/narrations/{nid}").status_code == 200
     assert client.get(f"/api/narrations/{nid}").status_code == 404
+
+
+def _narrate(client, voice_id: str, **source) -> str:
+    job = run_job(
+        client, "post", "/api/narrations", json={"voice_id": voice_id, "check": False, **source}
+    )
+    assert job["status"] == "completed", job
+    return job["result"]["narration_id"]
+
+
+def test_a_meetings_narrations_go_with_the_meeting(client, ctx, fake_live_transcriber):
+    voice = make_ready_voice(client, fake_live_transcriber)
+    sid = ctx.sessions.create_session("Weekly sync").id
+    other = ctx.sessions.create_session("Another meeting").id
+    for meeting in (sid, other):
+        ctx.repo.update_fields(
+            meeting, summary="## Decisions\n- Ship on Friday\n", notes="Call Ana."
+        )
+    summary = _narrate(client, voice["id"], source_kind="summary", source_id=sid)
+    notes = _narrate(client, voice["id"], source_kind="notes", source_id=sid)
+    kept = [
+        _narrate(client, voice["id"], source_kind="summary", source_id=other),
+        _narrate(client, voice["id"], source_kind="text", text="Nothing to do with a meeting."),
+    ]
+    files = {n: voices.stored(ctx, ctx.repo.get_narration_row(n)["path"]) for n in (summary, notes)}
+    assert all(f.is_file() for f in files.values())
+
+    assert client.delete(f"/api/sessions/{sid}").status_code == 200
+    for nid, file in files.items():
+        assert client.get(f"/api/narrations/{nid}").status_code == 404
+        assert ctx.repo.get_narration_row(nid) is None and not file.exists()
+    # Another meeting's narrations, and narrations of plain text, are not this meeting's.
+    for nid in kept:
+        assert client.get(f"/api/narrations/{nid}").status_code == 200
+        assert voices.stored(ctx, ctx.repo.get_narration_row(nid)["path"]).is_file()
+
+
+def test_erasing_a_meetings_audio_removes_its_narrations(client, ctx, fake_live_transcriber):
+    voice = make_ready_voice(client, fake_live_transcriber)
+    sid = ctx.sessions.create_session("Weekly sync").id
+    ctx.repo.update_fields(sid, summary="## Decisions\n- Ship on Friday\n")
+    nid = _narrate(client, voice["id"], source_kind="summary", source_id=sid)
+    file = voices.stored(ctx, ctx.repo.get_narration_row(nid)["path"])
+    # What audio retention does to an old meeting (StorageService.cleanup).
+    ctx.storage.delete_audio(sid, reason="retention", by="retention", role="system")
+    assert ctx.repo.get_narration_row(nid) is None and not file.exists()
+    assert ctx.repo.get(sid) is not None  # the meeting itself stays
+
+
+def test_the_engine_is_stopped_when_idle(ctx):
+    from mnemosyne.services import narration
+
+    ctx.settings.unload_models_after_minutes = 15
+    synth = narration.engine(ctx)
+
+    async def go():
+        assert not await narration.unload_if_idle(ctx, busy=False, now=10**9)  # nothing loaded
+        await synth.load()
+        narration.touch(ctx)
+        t = ctx._narration_used
+        assert not await narration.unload_if_idle(ctx, busy=False, now=t + 14 * 60)
+        # A job running (a `narrate` job among them) keeps it, and counts as use.
+        assert not await narration.unload_if_idle(ctx, busy=True, now=t + 60 * 60)
+        assert synth.is_loaded() and ctx._narration_used >= t
+        t = ctx._narration_used
+        assert await narration.unload_if_idle(ctx, busy=False, now=t + 15 * 60 + 0.001)
+        assert not synth.is_loaded()
+        assert narration.engine(ctx) is synth  # still the engine: the next narration loads it
+        await synth.load()
+        ctx.settings.unload_models_after_minutes = 0  # 0 = never
+        assert not await narration.unload_if_idle(ctx, busy=False, now=t + 10**6)
+        assert await narration.unload(ctx) and not synth.is_loaded()
+
+    asyncio.run(go())
+
+
+def test_a_narration_counts_as_use_of_the_engine(client, ctx, fake_live_transcriber):
+    from mnemosyne.services import narration
+
+    voice = make_ready_voice(client, fake_live_transcriber)
+    _narrate(client, voice["id"], source_kind="text", text="Hello there.")
+    assert narration.engine(ctx).is_loaded()
+    used = ctx._narration_used
+
+    async def later(minutes: float) -> bool:
+        return await narration.unload_if_idle(ctx, busy=False, now=used + minutes * 60)
+
+    ctx.settings.unload_models_after_minutes = 15
+    assert not asyncio.run(later(14))
+    assert asyncio.run(later(15.01)) and not narration.engine(ctx).is_loaded()
+
+
+def test_changing_the_synthesizer_setting_needs_no_restart(client, ctx, fake_live_transcriber):
+    from mnemosyne.services import narration
+
+    voice = make_ready_voice(client, fake_live_transcriber)
+    body = {"voice_id": voice["id"], "source_kind": "text", "text": "Hello there.", "check": False}
+    assert run_job(client, "post", "/api/narrations", json=body)["status"] == "completed"
+    demo = narration.engine(ctx)
+    assert demo is not None and demo.is_loaded()
+
+    assert client.put("/api/settings", json={"synthesizer": "none"}).status_code == 200
+    assert narration.engine(ctx) is None
+    assert client.post("/api/narrations", json=body).status_code == 409
+    assert client.put("/api/settings", json={"synthesizer": "demo"}).status_code == 200
+    assert narration.engine(ctx) is not demo  # built again from the setting
+    assert run_job(client, "post", "/api/narrations", json=body)["status"] == "completed"
+    # A setting that is not the engine's leaves it alone.
+    built = narration.engine(ctx)
+    assert client.put("/api/settings", json={"kitten_weights": ""}).status_code == 200
+    assert narration.engine(ctx) is built
+    assert client.put("/api/settings", json={"kitten_weights": "emb4"}).status_code == 200
+    assert narration.engine(ctx) is not built
 
 
 def test_narrating_refuses_what_it_cannot_do(client, ctx, fake_live_transcriber):

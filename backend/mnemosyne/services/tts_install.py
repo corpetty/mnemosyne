@@ -12,7 +12,9 @@ the rest.
 Then the model is downloaded once at its pinned revision into `<home>/model` (the worker's
 `--prefetch`, with what the engine loads besides and AudioSeal's generator and detector, each at
 its pinned revision, into `<home>/cache`). Every downloaded file's SHA-256 goes into `installed`
-(JSON) and `verify` checks them again; from then on the worker runs with HF_HUB_OFFLINE=1.
+(JSON) and `verify` checks them again each time the worker is about to start
+(`WorkerSynthesizer._start`, like Phonon's `verify_model`): a file that is missing or changed
+raises ModelMismatch and nothing is loaded. From then on the worker runs with HF_HUB_OFFLINE=1.
 Removing the folder removes all of it.
 
 An engine whose weights are not open source (`EngineSpec.open_license` False: KittenTTS) is
@@ -52,7 +54,12 @@ class LicenseNotAccepted(ValueError):
 
 
 class ModelMismatch(RuntimeError):
-    pass
+    """A model file is missing or is not the one the install recorded."""
+
+
+# (path, size, mtime_ns) -> sha256 of files already hashed in this process: the worker starts
+# again after every idle unload, and the model is several GB.
+_hashed: dict[tuple[str, int, int], str] = {}
 
 
 def on_mac() -> bool:
@@ -125,11 +132,12 @@ def _pin(name: str, file: Path) -> str:
 
 
 def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1 << 20):
-            h.update(chunk)
-    return h.hexdigest()
+    st = path.stat()
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _hashed:
+        with path.open("rb") as f:
+            _hashed[key] = hashlib.file_digest(f, "sha256").hexdigest()
+    return _hashed[key]
 
 
 def model_files(root: Path) -> list[Path]:
@@ -149,15 +157,22 @@ def manifest(root: Path) -> dict[str, str]:
 
 
 def verify(spec: EngineSpec, data_dir: Path) -> None:
-    """Raise ModelMismatch when a model file differs from what the install recorded."""
+    """Raise ModelMismatch when a model file is missing or differs from what the install
+    recorded, saying which and to install again. A file is hashed once per (path, size, mtime)."""
     root = spec.home(data_dir)
+    again = f"Install {spec.title} again in Settings → Voices"
     recorded = (stamp(spec, data_dir) or {}).get("files") or {}
     if not recorded:
-        raise ModelMismatch("No record of the model's files: install again")
+        raise ModelMismatch(f"{spec.title} has no record of its model's files. {again}")
     for rel, digest in recorded.items():
         path = root / rel
-        if not path.is_file() or _sha256(path) != digest:
-            raise ModelMismatch(f"{rel} is not the file that was installed")
+        if not path.is_file():
+            raise ModelMismatch(f"{spec.title}'s model file {rel} is missing. {again}")
+        if _sha256(path) != digest:
+            raise ModelMismatch(
+                f"{spec.title}'s model file {rel} is not the file that was installed; "
+                f"not starting it. {again}"
+            )
 
 
 async def _run(args: list[str], report: Report, done: float, env: dict[str, str]) -> None:

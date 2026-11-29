@@ -92,6 +92,7 @@ class WorkerSynthesizer:
         self.name = spec.name
         self.space = spec.space
         self.model = spec.model
+        self.data_dir = Path(data_dir)
         self.root = spec.home(data_dir)
         self.extra_args = list(extra_args or [])
         self._proc: asyncio.subprocess.Process | None = None
@@ -110,6 +111,11 @@ class WorkerSynthesizer:
             return
         if not (self.root / "installed").is_file():
             raise SynthesisError(f"{self.spec.title} is not installed (Settings → Voices)")
+        # The model must be the files the install recorded, before any of it is loaded
+        # (ModelMismatch says to install again). Imported here: tts_install imports the specs.
+        from ..services import tts_install
+
+        await asyncio.to_thread(tts_install.verify, self.spec, self.data_dir)
         log = open(self.root / "worker.log", "ab")  # noqa: SIM115 - the process owns it
         try:
             self._proc = await asyncio.create_subprocess_exec(

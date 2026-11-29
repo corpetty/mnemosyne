@@ -1996,7 +1996,11 @@ narration route answers 404 for anyone else's (an admin may delete a voice, not 
 
 Every narration is tagged `SYNTHETIC=mnemosyne` and watermarked with AudioSeal (both engines). A meeting
 imported from a tagged file gets history `synthetic_audio` and its speakers are never enrolled into voice
-profiles. A meeting's narration logs `narrated` in its history.
+profiles. A meeting's narration logs `narrated` in its history, and is deleted (row and file) with the
+meeting, and with the meeting's audio when that is erased or audio retention removes it. The engine's model
+files are checked against the SHA-256s recorded at install before each start (a `narrate` job fails saying to
+install again when one differs); the engine is stopped after `unload_models_after_minutes` without use, and a
+change of `synthesizer` or `kitten_weights` through `PUT /api/settings` applies to the next narration.
 
 ## WebSocket
 

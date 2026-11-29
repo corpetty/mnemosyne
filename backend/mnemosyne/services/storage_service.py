@@ -71,6 +71,9 @@ class StorageService:
         self.notes_media_dir = notes_media_dir or data_dir / "notes_media"
         # Set by AppContext.build: seals the erasure of the audio before it goes (records v2).
         self.before_erase: EraseHook | None = None
+        # Set by AppContext: called with the session id once its audio is gone (the narrations
+        # of the meeting's text go with it, services/narration.py `forget_meeting`).
+        self.after_erase: Callable[[str], None] | None = None
 
     def _usage(self, s: SessionSummary) -> SessionUsage:
         return SessionUsage(
@@ -141,6 +144,11 @@ class StorageService:
             )
         except Exception:
             logger.warning("Could not log the audio deletion of %s", session_id, exc_info=True)
+        if self.after_erase is not None:
+            try:
+                self.after_erase(session_id)
+            except Exception:
+                logger.warning("Cleanup after erasing %s's audio failed", session_id, exc_info=True)
         logger.info("Deleted audio for session %s (%d bytes)", session_id, freed)
         return freed
 

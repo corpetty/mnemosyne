@@ -341,6 +341,17 @@ class VoiceRows:
             self._conn.execute("DELETE FROM narrations WHERE id=?", (narration_id,))
         return row[0]
 
+    def delete_session_narrations(self, session_id: str) -> list[str]:
+        """Remove every narration of a meeting's own text (summary, notes, follow-up), whoever
+        made it. Returns their files' paths, for the caller to remove."""
+        of_meeting = "source_id=? AND source_kind IN ('summary', 'notes', 'followup')"
+        with self._lock, self._conn:
+            rows = self._conn.execute(
+                f"SELECT path FROM narrations WHERE {of_meeting}", (session_id,)
+            ).fetchall()
+            self._conn.execute(f"DELETE FROM narrations WHERE {of_meeting}", (session_id,))
+        return [r[0] for r in rows]
+
 
 def _voice(row) -> dict:
     return {

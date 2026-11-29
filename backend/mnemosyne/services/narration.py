@@ -7,12 +7,13 @@
 3. The round trip (`check`): each chunk is transcribed and compared with what it should say; a
    chunk that came out wrong (skipped or invented words, the usual failure of cloning models) is
    spoken once more and the better take kept, flagged when both are poor.
-4. OGG/Opus under <data_dir>/narrations/, tagged SYNTHETIC=mnemosyne (and watermarked by the
-   engine: AudioSeal for KittenTTS), sealed when encryption at rest is on, with each chunk's
-   times so playback highlights what is being read.
+4. OGG/Opus under <data_dir>/narrations/, tagged SYNTHETIC=mnemosyne (and watermarked in the
+   engine's worker with AudioSeal, whichever engine speaks), sealed when encryption at rest is
+   on, with each chunk's times so playback highlights what is being read.
 
 Every narration is logged (`narrations`, and the meeting's history for a meeting's text) and is
-its maker's alone. Nothing is ever played here: narrations are files.
+its maker's alone. A meeting's narrations go with the meeting, and with its audio when that is
+erased (`forget_meeting`). Nothing is ever played here: narrations are files.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import logging
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -48,6 +50,7 @@ TARGET_RMS_DB = -20.0
 CHECK_MATCH = 0.85  # a chunk whose words are heard less than this is spoken again
 MAX_TEXT = 60_000  # characters; a whole digest is ~10k
 SYNTHETIC_TAG = "SYNTHETIC=mnemosyne"
+MEETING_KINDS = ("summary", "notes", "followup")  # narrations of a meeting's own text
 
 
 class NarrationError(ValueError):
@@ -85,6 +88,44 @@ def forget_engine(app: AppContext) -> None:
             asyncio.get_running_loop().create_task(synth.unload())
         except RuntimeError:
             pass
+
+
+def touch(app: AppContext) -> None:
+    """The engine was just used: the idle time counts from here (`unload_if_idle`)."""
+    app._narration_used = time.monotonic()
+
+
+async def unload(app: AppContext) -> bool:
+    """Stop the engine's worker, which gives back its memory (several GB of GPU memory for
+    Qwen3-TTS); the next narration starts it again. Returns whether one was running."""
+    synth = getattr(app, "_narration_engine", None)
+    if synth in (None, _UNBUILT) or not synth.is_loaded():
+        return False
+    await synth.unload()
+    return True
+
+
+async def unload_if_idle(app: AppContext, busy: bool, now: float | None = None) -> bool:
+    """Stop the engine after `unload_models_after_minutes` without use, like the speech models
+    (ModelService.unload_if_idle, which does not know this engine: the idle loop asks both).
+    Never while `busy` (recording, or any job running, a `narrate` job among them). Returns
+    whether it stopped one."""
+    minutes = app.settings.unload_models_after_minutes
+    if busy:
+        touch(app)
+        return False
+    synth = getattr(app, "_narration_engine", None)
+    if minutes <= 0 or synth in (None, _UNBUILT) or not synth.is_loaded():
+        return False
+    last = getattr(app, "_narration_used", None)
+    if last is None:  # loaded without a narration having run: count from now
+        touch(app)
+        return False
+    if (now if now is not None else time.monotonic()) - last < minutes * 60:
+        return False
+    await synth.unload()
+    logger.info("Stopped the %s voice engine after %d idle minutes", synth.name, minutes)
+    return True
 
 
 # ---- the text --------------------------------------------------------------
@@ -265,6 +306,7 @@ async def run(app: AppContext, request: NarrationRequest, job: JobContext) -> di
         raise NoEngine("No narration engine is installed (Settings -> Voices)")
     title, markdown = source_text(app, request)
     planned = plan_chunks(app, markdown)
+    touch(app)
     job.update(f"Preparing {voice.name}'s voice", 0.02)
     if not synth.is_loaded():
         job.update("Starting the voice engine (the first time takes a minute)", 0.03)
@@ -304,6 +346,14 @@ async def run(app: AppContext, request: NarrationRequest, job: JobContext) -> di
             dest = await asyncio.to_thread(encrypt_file, dest, app.file_key)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+        touch(app)
+        # The setting changed, or the engine was installed again, while this ran: the app has
+        # let go of this engine, so nothing would stop it when idle.
+        if getattr(app, "_narration_engine", None) is not synth and synth.is_loaded():
+            await synth.unload()
+    if request.source_kind in MEETING_KINDS and app.repo.get(request.source_id or "") is None:
+        dest.unlink(missing_ok=True)  # deleted meanwhile: its text must not stay behind as audio
+        raise NarrationError("The meeting was deleted")
     text_hash = hashlib.sha256("\n".join(c for c, _ in planned).encode()).hexdigest()
     app.repo.add_narration(
         {
@@ -323,7 +373,7 @@ async def run(app: AppContext, request: NarrationRequest, job: JobContext) -> di
             "watermarked": marked,
         }
     )
-    if request.source_kind in ("summary", "notes", "followup") and request.source_id:
+    if request.source_kind in MEETING_KINDS and request.source_id:
         from . import history
 
         history.log(
@@ -373,3 +423,18 @@ def delete(app: AppContext, narration_id: str) -> None:
     relative = app.repo.delete_narration(narration_id)
     if relative:
         voices.stored(app, relative).unlink(missing_ok=True)
+
+
+def forget_meeting(app: AppContext, session_id: str) -> int:
+    """The meeting was deleted, or its audio erased (by hand or by audio retention): the
+    narrations of its summary, notes and follow-up go too, rows and files, whoever made them,
+    so what was said does not stay behind as audio. Returns how many went."""
+    gone = app.repo.delete_session_narrations(session_id)
+    for relative in gone:
+        try:
+            voices.stored(app, relative).unlink(missing_ok=True)
+        except (OSError, ValueError):
+            logger.warning("Could not remove the narration file %s", relative, exc_info=True)
+    if gone:
+        logger.info("Removed %d narration(s) of meeting %s", len(gone), session_id)
+    return len(gone)

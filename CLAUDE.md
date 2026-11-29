@@ -802,9 +802,13 @@ RTF 3.26 on CPU, 0.86 on CUDA, round-trip WER about 2 %, similarity 0.93; backen
 clipping, noise and the same voice (the live speaker embedder), transcripts correctable, a live consent statement with random words
 that must be heard in the voice; the reference clip picked by ear (`reference_idx`). A voice is its owner's alone (`owner_id` = `access.user_id()`, 404 for anyone else; an admin may
 delete one). Narrations (services/narration.py `narrate` job): speakable text (synthesis/text.py), chunks, a transcription round
-trip, OGG/Opus tagged `SYNTHETIC=mnemosyne`. A tagged import logs `synthetic_audio`, and `SpeakerService.rename` never enrols from
+trip, OGG/Opus tagged `SYNTHETIC=mnemosyne`. The worker starts only after `tts_install.verify` found every model file as the
+install recorded it (ModelMismatch: install again), is stopped after `unload_models_after_minutes` like the speech models
+(`narration.unload_if_idle`, from the idle loop; never while a job runs) and is built again when `synthesizer` or
+`kitten_weights` changes. A meeting's narrations (summary, notes, follow-up) are deleted with the meeting, and with its audio
+when that is erased or audio retention removes it (`narration.forget_meeting`). A tagged import logs `synthetic_audio`, and `SpeakerService.rename` never enrols from
 it. Never play a narration or test audio on the machine (see Gotchas). Tests: tests/voice_fakes.py (pitches as voices; WAV in place
-of ffmpeg where it is missing) and a stand-in worker in test_synthesis_kitten.py.
+of ffmpeg where it is missing) and a stand-in worker in test_synthesis_engines.py.
 
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 
