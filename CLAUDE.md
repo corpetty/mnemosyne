@@ -795,7 +795,7 @@ never leave the host). Results carry the voice `space` with the embeddings. Borr
 `peer_transcribe` job sharing the `transcribe` limit, audio in the crypto scratch folder until the
 job ends. Live transcription stays local. Tests: tests/test_peer_compute.py (two apps via ASGITransport).
 
-Narration voices (unreleased, docs/plans/2026-11-20-narration-voices.md, API in docs/api-reference.md "Narration voices"): a
+Narration voices (released as 0.34.0, docs/plans/2026-11-20-narration-voices.md, API in docs/api-reference.md "Narration voices"): a
 person enrols their own voice and narrates summaries, digests, notes, follow-ups or any text in it. `Synthesizer` Protocol in
 backend/mnemosyne/synthesis/engine.py, built by registry.py (`synthesizer` auto|qwen3|kitten|demo|none; auto prefers
 Qwen3-TTS). Engines are `EngineSpec`s (synthesis/workers.py) run by one worker, tts_worker.py `--engine`, which answers on a
