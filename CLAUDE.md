@@ -790,10 +790,12 @@ refused on a dedicated team server like sync). Borrowing is off in team mode, ho
 never leave the host). Results carry the voice `space` with the embeddings. Borrowing: provider `peer:<sync id>` per peer (summarization/peer.py, models
 `<provider>/<model>`, `SummarizationService.peer_source`, `local_providers` vs `providers`), and
 `transcribe_on` + `transcribe_on_fallback` (transcription/peer.py `PeerEngine`, picked by
-`ModelService.job_engine`: upload, poll, fall back to our engine). Lending: only `LENT` providers
+`ModelService.job_engine`: upload, poll, fall back to our engine; never for a meeting in `team_moves` pending, whose audio
+goes to the team only). Lending: only `LENT` providers
 (never cloud, never `peer:`, so a peer provider is never cloud for local-only meetings), a
-`peer_transcribe` job sharing the `transcribe` limit, audio in the crypto scratch folder until the
-job ends. Live transcription stays local. Tests: tests/test_peer_compute.py (two apps via ASGITransport).
+`peer_transcribe` job sharing the `transcribe` limit, audio streamed by `PUT .../sources/{n}` into the crypto scratch
+folder (never a multipart form: that spools to /tmp) until the job ends; any stop or failure on the borrowing side
+DELETEs the task; Phonon there refuses a non-English language up front (`language_refusal`). Live transcription stays local. Tests: tests/test_peer_compute.py (two apps via ASGITransport).
 
 Narration voices (released as 0.34.0, docs/plans/2026-11-20-narration-voices.md, API in docs/api-reference.md "Narration voices"): a
 person enrols their own voice and narrates summaries, digests, notes, follow-ups or any text in it. `Synthesizer` Protocol in

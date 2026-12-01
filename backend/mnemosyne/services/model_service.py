@@ -176,15 +176,18 @@ class ModelService:
         return self._live_stream
 
     async def job_engine(
-        self, on_download: Callable[[int, int], None] | None = None
+        self,
+        on_download: Callable[[int, int], None] | None = None,
+        session_id: str | None = None,
     ) -> TranscriptionEngine:
-        """The engine for a final transcription: a paired computer's when `transcribe_on`
-        names one (with ours, loaded on demand, as its fallback), else ours, loaded."""
+        """The engine for a final transcription of `session_id`: a paired computer's when
+        `transcribe_on` names one and the meeting may go there (with ours, loaded on demand, as
+        its fallback), else ours, loaded."""
 
         async def ours() -> TranscriptionEngine:
             return await self.ensure_loaded(on_download)
 
-        remote = self.remote(ours) if self.remote is not None else None
+        remote = self.remote(ours, session_id) if self.remote is not None else None
         if remote is not None:
             self.touch()
             return remote

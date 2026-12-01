@@ -155,7 +155,7 @@ class AppContext:
         self.compute_host = peer_compute.ComputeHost(self)
         self.peer_providers = peer_compute.PeerProviders(self)
         self.summarizer.peer_source = self.peer_providers
-        self.models.remote = lambda ours: peer_compute.remote_engine(self, ours)
+        self.models.remote = lambda ours, sid=None: peer_compute.remote_engine(self, ours, sid)
         self.jobs.share_limit("peer_transcribe", "transcribe")
         self.sessions.type_source = lambda: available_types(self.settings)
         self.sessions.is_recording = lambda sid: sid in self.active_recordings

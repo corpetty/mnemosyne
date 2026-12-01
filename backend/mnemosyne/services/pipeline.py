@@ -155,7 +155,7 @@ def transcribe_session(
                 ctx.emit({"type": "status", "session_id": session_id, "message": message})
 
             # Ours, or a paired computer's (`transcribe_on`, services/peer_compute.py).
-            engine = await app.models.job_engine(on_download=downloading)
+            engine = await app.models.job_engine(on_download=downloading, session_id=session_id)
 
             ctx.update("Transcribing...")
             ctx.emit({"type": "status", "session_id": session_id, "message": "Transcribing..."})

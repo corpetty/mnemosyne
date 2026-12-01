@@ -151,6 +151,9 @@ class SummarizationService:
 
         lines = transcript_lines(segments)
         starts = [float(seg["start"]) for seg in segments]
+        prepare = getattr(provider, "prepare", None)  # a paired computer's: fetch its limits
+        if callable(prepare):
+            await prepare()
         budget = self.budget(provider, model)
         ranges = (
             split_lines(lines, budget)

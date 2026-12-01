@@ -1969,11 +1969,16 @@ hosts a team, the owner's channels only, like `/api/sync`). Borrowing (`peer:` p
 - `POST /api/compute/complete` `{provider, model, system, user, think}` → `{text, provider,
   model}`. Blank provider: the default when lent, else the first lent; blank model: the
   provider's default or first. 400 for a provider not lent, 502 when it failed here.
-- `POST /api/compute/transcribe` (multipart: `spec` JSON `{sources: [{kind, speaker_label}],
-  language, min_speakers, max_speakers, echo_dedup, echo_similarity, mic_speech_gate}` and one
-  `files` part per source) → `{id}`. Runs a `peer_transcribe` job (no session; it waits for this
-  computer's `transcribe` jobs). The audio is kept in the backend's scratch folder until the job
-  ends.
+- `POST /api/compute/transcribe` `{sources: [{kind, speaker_label, suffix}], options: {language,
+  min_speakers, max_speakers, echo_dedup, echo_similarity, mic_speech_gate}}` → `{id}`: a task
+  waiting for its audio. `409` when this computer's transcriber cannot do the language (Phonon-2
+  here and a language other than English, blank included), said before any audio is sent.
+- `PUT /api/compute/transcribe/{id}/sources/{n}` (the raw audio as the body) →
+  `{received, started}`: written to the backend's scratch folder as it arrives (never spooled
+  whole), kept there until the job ends. The last source queues a `peer_transcribe` job (no
+  session; it waits for this computer's `transcribe` jobs). `409` for a source already sent or not
+  in the task. An upload that breaks off drops the task; one that stops arriving for 10 minutes
+  is dropped at the next task.
 - `GET /api/compute/transcribe/{id}` → `{id, state, message, progress, engine, error, result}`;
   `state` is `queued`, `running`, `done`, `failed` or `cancelled`. When done, `result` is
   `{segments: [TranscriptSegment + source], embeddings, dropped_echo, dropped_noise}`.

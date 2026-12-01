@@ -111,12 +111,23 @@ class PeerProvider:
             return head, rest
         return "", model
 
+    async def prepare(self) -> None:
+        """Called before a summary splits its transcript: the budget (max_chars_for) is read
+        off the catalog, which nothing may have fetched yet since this backend started."""
+        await self.catalog()
+
     def max_chars_for(self, model: str) -> int:
         """How much transcript one request may carry for this model (0: no limit): the other
-        computer's built-in model has a small context (LocalProvider.max_chars)."""
+        computer's built-in model has a small context (LocalProvider.max_chars). Without a
+        catalog (that computer did not answer) the built-in model's limit is assumed for it and
+        for the default provider, which may be it: too many parts beats one that cannot fit."""
         provider, _ = self.split_model(model)
+        if not self._catalog_ok:
+            from .local import LocalProvider
+
+            return LocalProvider.max_chars if provider in ("local", "") else 0
         for p in self._catalog:
-            if p.get("provider") == provider:
+            if p.get("provider") == (provider or self._catalog[0].get("provider")):
                 return int(p.get("max_chars") or 0)
         return 0
 

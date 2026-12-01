@@ -629,8 +629,11 @@ export interface paths {
         /**
          * Transcribe
          * @description Transcribe (and diarize) audio for the calling computer with this computer's engine.
-         *     `spec` is JSON: {sources: [{kind, speaker_label}], language, min_speakers, ...}, one source
-         *     per file in order. Answers at once; GET /api/compute/transcribe/{id} tells how it goes.
+         *     This only makes the task: each source's file follows as the raw body of
+         *     PUT /api/compute/transcribe/{id}/sources/{n}, written straight into the scratch folder, and
+         *     the job is queued once all of them are here. GET /api/compute/transcribe/{id} tells how it
+         *     goes. 409 when this computer's engine cannot do the asked language (the caller then
+         *     transcribes itself).
          */
         post: operations["transcribe_api_compute_transcribe_post"];
         delete?: never;
@@ -655,6 +658,27 @@ export interface paths {
          * @description Stop it (when it still runs) and forget it with its result.
          */
         delete: operations["transcribe_cancel_api_compute_transcribe__task_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/transcribe/{task_id}/sources/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Transcribe Source
+         * @description One source's audio, the raw request body, streamed into this computer's scratch folder
+         *     (never spooled whole in memory or /tmp). The last one queues the job.
+         */
+        put: operations["transcribe_source_api_compute_transcribe__task_id__sources__n__put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5170,13 +5194,6 @@ export interface components {
              */
             transcribe: boolean;
         };
-        /** Body_transcribe_api_compute_transcribe_post */
-        Body_transcribe_api_compute_transcribe_post: {
-            /** Files */
-            files: string[];
-            /** Spec */
-            spec: string;
-        };
         /** Body_upload_api_sessions__session_id__external_notes_file_post */
         Body_upload_api_sessions__session_id__external_notes_file_post: {
             /**
@@ -6748,6 +6765,18 @@ export interface components {
             models: string[];
             /** Provider */
             provider: string;
+        };
+        /** LentSource */
+        LentSource: {
+            /** Kind */
+            kind: string;
+            /** Speaker Label */
+            speaker_label?: string | null;
+            /**
+             * Suffix
+             * @default
+             */
+            suffix: string;
         };
         /** Level */
         Level: {
@@ -9747,6 +9776,13 @@ export interface components {
              */
             user_ids: string[];
         };
+        /** SourceReceived */
+        SourceReceived: {
+            /** Received */
+            received: number;
+            /** Started */
+            started: boolean;
+        };
         /**
          * SpeakerProfileSummary
          * @description API view without the vector.
@@ -11019,6 +11055,18 @@ export interface components {
             message: string;
             /** Ok */
             ok: boolean;
+        };
+        /** TranscribeRequest */
+        TranscribeRequest: {
+            /**
+             * Options
+             * @default {}
+             */
+            options: {
+                [key: string]: unknown;
+            };
+            /** Sources */
+            sources: components["schemas"]["LentSource"][];
         };
         /** TranscribeStarted */
         TranscribeStarted: {
@@ -12457,7 +12505,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_transcribe_api_compute_transcribe_post"];
+                "application/json": components["schemas"]["TranscribeRequest"];
             };
         };
         responses: {
@@ -12530,6 +12578,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transcribe_source_api_compute_transcribe__task_id__sources__n__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceReceived"];
                 };
             };
             /** @description Validation Error */

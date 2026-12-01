@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -31,6 +30,8 @@ POLL_INTERVAL = 1.0
 UPLOAD_TIMEOUT = 1800.0  # hours of audio over a relayed connection
 # Polls in a row that may fail (a dropped tunnel that comes back) before giving up.
 POLL_FAILURES = 30
+CHUNK = 1 << 20  # bytes read from a source file at a time while uploading
+FORGET_TIMEOUT = 10.0  # seconds to tell the other computer to drop a task
 
 
 class PeerEngine:
@@ -110,20 +111,37 @@ class PeerEngine:
 
         report(f"Sending the audio to {self.peer_name}", 0.0)
         spec = {
-            "sources": [{"kind": s.kind, "speaker_label": s.speaker_label} for s in sources],
-            **self.options,
+            "sources": [
+                {"kind": s.kind, "speaker_label": s.speaker_label, "suffix": Path(s.path).suffix}
+                for s in sources
+            ],
+            "options": self.options,
         }
         try:
             async with await self._connect() as client:
-                task_id = await self._upload(client, sources, spec)
+                task_id = ""
                 try:
+                    r = await client.post("/api/compute/transcribe", json=spec)
+                    r.raise_for_status()
+                    task_id = str(r.json()["id"])
+                    for n, source in enumerate(sources):
+                        await self._send(client, task_id, n, source.path)
                     body = await self._wait(client, task_id, report)
-                except asyncio.CancelledError:
-                    with contextlib.suppress(Exception):
-                        await asyncio.shield(client.delete(f"/api/compute/transcribe/{task_id}"))
+                except BaseException:
+                    # Stopped here, or failed (the fallback may run here next): the other
+                    # computer must not go on transcribing for nobody.
+                    if task_id:
+                        with contextlib.suppress(Exception):
+                            await asyncio.shield(
+                                client.delete(
+                                    f"/api/compute/transcribe/{task_id}", timeout=FORGET_TIMEOUT
+                                )
+                            )
                     raise
                 with contextlib.suppress(httpx.HTTPError):  # taken: it may forget the result
-                    await client.delete(f"/api/compute/transcribe/{task_id}")
+                    await client.delete(
+                        f"/api/compute/transcribe/{task_id}", timeout=FORGET_TIMEOUT
+                    )
         except httpx.HTTPStatusError as e:
             raise PeerComputeError(f"{self.peer_name} could not transcribe: {detail_of(e)}") from e
         except httpx.HTTPError as e:
@@ -132,29 +150,23 @@ class PeerEngine:
             ) from e
         return self._take(body, sources)
 
-    async def _upload(
-        self, client: httpx.AsyncClient, sources: list[AudioSource], spec: dict
-    ) -> str:
-        with contextlib.ExitStack() as stack:
-            files = [
-                (
-                    "files",
-                    (
-                        f"source-{n}{Path(s.path).suffix}",
-                        stack.enter_context(open(s.path, "rb")),
-                        "application/octet-stream",
-                    ),
-                )
-                for n, s in enumerate(sources)
-            ]
-            r = await client.post(
-                "/api/compute/transcribe",
-                data={"spec": json.dumps(spec)},
-                files=files,
-                timeout=UPLOAD_TIMEOUT,
-            )
+    async def _send(self, client: httpx.AsyncClient, task_id: str, n: int, path: str) -> None:
+        """One source's file as a streamed body: never read whole into memory here, never
+        spooled whole there."""
+
+        async def chunks() -> AsyncIterator[bytes]:
+            with open(path, "rb") as f:
+                while chunk := await asyncio.to_thread(f.read, CHUNK):
+                    yield chunk
+
+        size = Path(path).stat().st_size
+        r = await client.put(
+            f"/api/compute/transcribe/{task_id}/sources/{n}",
+            content=chunks(),
+            headers={"Content-Type": "application/octet-stream", "Content-Length": str(size)},
+            timeout=UPLOAD_TIMEOUT,
+        )
         r.raise_for_status()
-        return str(r.json()["id"])
 
     async def _wait(self, client: httpx.AsyncClient, task_id: str, report) -> dict:
         failures = 0

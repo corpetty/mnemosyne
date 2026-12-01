@@ -138,7 +138,9 @@ laptop:
   (in turn with its own transcriptions), and is deleted there when the job ends. This computer's
   language, speaker count and echo settings apply. Live transcription while recording stays on this
   computer. When the other computer cannot be reached or fails, this one transcribes the meeting
-  itself, unless you turn that off (then the job fails and says why).
+  itself, unless you turn that off (then the job fails and says why). A meeting for a team you are
+  in is always transcribed on this computer, and the other computer refuses a language its
+  transcriber cannot do (Phonon-2 is English only) before any audio is sent.
 
 A computer that hosts a team still lends its models to its owner's other computers, but does not
 borrow theirs: team meetings never leave it.

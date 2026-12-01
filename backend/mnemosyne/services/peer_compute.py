@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 # Providers another computer may use: they keep meetings on the person's machines.
 LENT = ("vllm", "ollama", "local", "demo")
 KEEP_FINISHED = 600.0  # seconds a finished transcription's result waits to be fetched
+UPLOAD_IDLE = 600.0  # seconds a task whose audio stopped arriving waits before it is dropped
 MAX_SOURCES = 8
 SOURCE_KINDS = ("mic", "system", "mixed")
 OPTION_KEYS = (
@@ -103,12 +104,20 @@ class PeerProviders:
 
 
 def remote_engine(
-    ctx: AppContext, fallback: Callable[[], Awaitable[TranscriptionEngine]]
+    ctx: AppContext,
+    fallback: Callable[[], Awaitable[TranscriptionEngine]],
+    session_id: str | None = None,
 ) -> PeerEngine | None:
     """The engine for final transcriptions when `transcribe_on` names a paired computer (None:
-    this computer's own). A computer no longer paired is ignored: transcribed here."""
+    this computer's own). A computer no longer paired is ignored: transcribed here. So is a
+    meeting waiting to move to the team this computer is in (services/team_move.py): it is
+    the team's, and its audio goes to the team's computer only."""
     st = ctx.settings
     if not st.transcribe_on or st.team_mode:
+        return None
+    moves = getattr(ctx, "team_moves", None)
+    if session_id and moves is not None and session_id in moves.store.pending:
+        logger.info("Meeting %s is for the team: transcribed here", session_id)
         return None
     peer = ctx.sync_peers.get(st.transcribe_on)
     if peer is None:
@@ -156,6 +165,20 @@ async def catalog(ctx: AppContext) -> list[dict]:
     return out
 
 
+def language_refusal(ctx: AppContext, language: str | None) -> str | None:
+    """Why this computer's engine cannot transcribe the asked language, said before any audio
+    is sent: its transcriber was chosen for its own language (registry.resolve_transcriber),
+    and Phonon-2 is English only. A blank language (auto-detect) is not English to it."""
+    from ..transcription.registry import resolve_transcriber
+
+    if resolve_transcriber(ctx.settings) != "phonon":
+        return None
+    if (language or "").lower().startswith("en"):
+        return None
+    asked = f"'{language}'" if language else "detected languages"
+    return f"Its transcriber, Phonon-2, does English only, not {asked}"
+
+
 def lend_provider(ctx: AppContext, provider: str) -> str:
     """The provider a request may use here: the one asked for when lent, or (none asked) the
     default when lent, else the first lent. ValueError when there is none."""
@@ -175,11 +198,15 @@ class HostTask:
     peer_id: str
     peer_name: str
     folder: Path
+    sources: list[dict] = field(default_factory=list)  # [{kind, speaker_label}], one per file
+    options: dict = field(default_factory=dict)
+    files: list[Path] = field(default_factory=list)  # where each source's audio goes
+    received: set[int] = field(default_factory=set)  # sources whose audio is all here
+    touched_at: float = 0.0  # last audio received (or the task made)
     job_id: str = ""
     engine: str = ""
     result: dict[str, Any] | None = None
     finished_at: float = 0.0
-    files: list[Path] = field(default_factory=list)
 
 
 class ComputeHost:
@@ -189,27 +216,43 @@ class ComputeHost:
         self.ctx = ctx
         self.tasks: dict[str, HostTask] = {}
 
-    def new_task(self, peer: SyncPeer) -> HostTask:
+    def new_task(
+        self, peer: SyncPeer, sources: list[dict], options: dict, suffixes: list[str]
+    ) -> HostTask:
+        """A task waiting for its audio, one file per source (`suffixes`: their extensions)."""
         from ..storage.crypto import scratch_dir
 
         self.prune()
         task_id = uuid4().hex[:12]
         folder = scratch_dir() / f"compute-{task_id}"
         folder.mkdir(mode=0o700, parents=True)
-        task = HostTask(id=task_id, peer_id=peer.id, peer_name=peer.name, folder=folder)
+        task = HostTask(
+            id=task_id,
+            peer_id=peer.id,
+            peer_name=peer.name,
+            folder=folder,
+            sources=list(sources),
+            options=dict(options),
+            files=[folder / f"source-{n}{suffix}" for n, suffix in enumerate(suffixes)],
+            touched_at=time.monotonic(),
+        )
         self.tasks[task_id] = task
         return task
+
+    def touch(self, task: HostTask) -> None:
+        task.touched_at = time.monotonic()
 
     def get(self, task_id: str, peer: SyncPeer) -> HostTask | None:
         task = self.tasks.get(task_id)
         return task if task is not None and task.peer_id == peer.id else None
 
-    def start(self, task: HostTask, sources: list[dict], options: dict) -> None:
+    def start(self, task: HostTask) -> None:
         """Queue the job; `task.files` hold the uploaded audio, one per source."""
         from ..jobs import JobContext
         from ..transcription.engine import AudioSource
 
         ctx = self.ctx
+        sources, options = task.sources, task.options
         audio = [
             AudioSource(path=str(path), kind=s["kind"], speaker_label=s.get("speaker_label"))
             for path, s in zip(task.files, sources, strict=True)
@@ -286,9 +329,21 @@ class ComputeHost:
         self.tasks.pop(task.id, None)
 
     def prune(self, now: float | None = None) -> None:
+        """Forget finished tasks after KEEP_FINISHED, and drop (with their audio) tasks whose
+        upload stopped for UPLOAD_IDLE and tasks whose job ended without running (cancelled
+        while it waited, so its own clean-up never ran)."""
         now = time.monotonic() if now is None else now
         for task in list(self.tasks.values()):
-            if task.finished_at and now - task.finished_at > KEEP_FINISHED:
+            if not task.finished_at and task.job_id:
+                job = self.ctx.jobs.get(task.job_id)
+                if job is None or job.is_terminal:
+                    shutil.rmtree(task.folder, ignore_errors=True)
+                    task.finished_at = now
+            if task.finished_at:
+                if now - task.finished_at > KEEP_FINISHED:
+                    self.tasks.pop(task.id, None)
+            elif not task.job_id and now - task.touched_at > UPLOAD_IDLE:
+                shutil.rmtree(task.folder, ignore_errors=True)
                 self.tasks.pop(task.id, None)
 
 

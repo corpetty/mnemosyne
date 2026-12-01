@@ -8,13 +8,12 @@ of summarization/peer.py and transcription/peer.py.
 """
 
 import asyncio
-import json
 import logging
 import re
-import shutil
+from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ... import access, config
 from ...models.base import ApiModel
@@ -105,57 +104,95 @@ async def complete(body: CompleteRequest, request: Request, ctx: AppContext = De
     except httpx.HTTPError as e:
         logger.warning("Completion for %s with %s failed: %s", peer.name, body.provider, e)
         raise HTTPException(502, f"{provider} failed here: {e or type(e).__name__}") from e
+    except Exception as e:  # the built-in model not starting, a provider's own error
+        logger.exception("Completion for %s with %s failed", peer.name, body.provider)
+        raise HTTPException(502, f"{body.provider or 'The model'} failed here: {e}") from e
     return CompleteResponse(text=text, provider=provider, model=model)
 
 
 _SUFFIX = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+FLUSH = 1 << 20  # bytes of an upload held before they are written
+
+
+class LentSource(ApiModel):
+    kind: str  # mic | system | mixed
+    speaker_label: str | None = None
+    suffix: str = ""  # the file's extension (".ogg"), for the decoder
+
+
+class TranscribeRequest(ApiModel):
+    sources: list[LentSource]
+    # This computer's options for the job: language, min_speakers, max_speakers, echo_dedup,
+    # echo_similarity, mic_speech_gate (peer_compute.OPTION_KEYS; others are ignored).
+    options: dict[str, Any] = {}
+
+
+class SourceReceived(ApiModel):
+    received: int  # sources here so far
+    started: bool  # every source is here: the job is queued
 
 
 @router.post("/transcribe", response_model=TranscribeStarted, dependencies=ADMIN)
-async def transcribe(
-    request: Request,
-    spec: str = Form(...),
-    files: list[UploadFile] = File(...),
-    ctx: AppContext = Depends(get_ctx),
-):
+async def transcribe(body: TranscribeRequest, request: Request, ctx: AppContext = Depends(get_ctx)):
     """Transcribe (and diarize) audio for the calling computer with this computer's engine.
-    `spec` is JSON: {sources: [{kind, speaker_label}], language, min_speakers, ...}, one source
-    per file in order. Answers at once; GET /api/compute/transcribe/{id} tells how it goes."""
+    This only makes the task: each source's file follows as the raw body of
+    PUT /api/compute/transcribe/{id}/sources/{n}, written straight into the scratch folder, and
+    the job is queued once all of them are here. GET /api/compute/transcribe/{id} tells how it
+    goes. 409 when this computer's engine cannot do the asked language (the caller then
+    transcribes itself)."""
     peer = _caller(request, ctx)
-    try:
-        parsed = json.loads(spec)
-        sources = list(parsed.get("sources") or [])
-    except (ValueError, AttributeError, TypeError) as e:
-        raise HTTPException(400, "spec is not valid JSON") from e
-    if not sources or len(sources) != len(files) or len(files) > peer_compute.MAX_SOURCES:
-        raise HTTPException(400, "Send one file per source (at most 8)")
-    for s in sources:
-        if not isinstance(s, dict) or s.get("kind") not in peer_compute.SOURCE_KINDS:
+    if not body.sources or len(body.sources) > peer_compute.MAX_SOURCES:
+        raise HTTPException(400, "Send one to eight sources")
+    for s in body.sources:
+        if s.kind not in peer_compute.SOURCE_KINDS:
             raise HTTPException(400, "Each source needs a kind: mic, system or mixed")
-        label = s.get("speaker_label")
-        if label is not None and not isinstance(label, str):
-            raise HTTPException(400, "speaker_label must be text")
-    options = {k: parsed[k] for k in peer_compute.OPTION_KEYS if k in parsed}
+    options = {k: body.options[k] for k in peer_compute.OPTION_KEYS if k in body.options}
+    reason = peer_compute.language_refusal(ctx, options.get("language"))
+    if reason:
+        raise HTTPException(409, reason)
+    task = ctx.compute_host.new_task(
+        peer,
+        [{"kind": s.kind, "speaker_label": s.speaker_label} for s in body.sources],
+        options,
+        [s.suffix if _SUFFIX.match(s.suffix) else ".audio" for s in body.sources],
+    )
+    return TranscribeStarted(id=task.id)
 
+
+@router.put("/transcribe/{task_id}/sources/{n}", response_model=SourceReceived, dependencies=ADMIN)
+async def transcribe_source(
+    task_id: str, n: int, request: Request, ctx: AppContext = Depends(get_ctx)
+):
+    """One source's audio, the raw request body, streamed into this computer's scratch folder
+    (never spooled whole in memory or /tmp). The last one queues the job."""
+    peer = _caller(request, ctx)
     host = ctx.compute_host
-    task = host.new_task(peer)
+    task = host.get(task_id, peer)
+    if task is None:
+        raise HTTPException(404, "No such transcription")
+    if task.job_id or not 0 <= n < len(task.files) or n in task.received:
+        raise HTTPException(409, "That source is here already, or there is no such source")
+    path = task.files[n]
     try:
-        for n, upload in enumerate(files):
-            suffix = "." + (upload.filename or "").rsplit(".", 1)[-1] if upload.filename else ""
-            path = task.folder / f"source-{n}{suffix if _SUFFIX.match(suffix) else '.audio'}"
-
-            def save(upload=upload, path=path) -> None:
-                with path.open("wb") as out:
-                    shutil.copyfileobj(upload.file, out, 1 << 20)
-
-            await asyncio.to_thread(save)
-            task.files.append(path)
-        host.start(task, sources, options)
-    except Exception:
+        with path.open("wb") as out:
+            buf = bytearray()
+            async for chunk in request.stream():
+                buf += chunk
+                if len(buf) >= FLUSH:
+                    await asyncio.to_thread(out.write, bytes(buf))
+                    buf.clear()
+                    host.touch(task)
+            if buf:
+                await asyncio.to_thread(out.write, bytes(buf))
+    except BaseException:  # the caller went away mid-upload, or stopped: nothing will follow
         await host.cancel(task)
         raise
-    logger.info("Transcribing %d source(s) for %s", len(files), peer.name)
-    return TranscribeStarted(id=task.id)
+    task.received.add(n)
+    host.touch(task)
+    if len(task.received) == len(task.files):
+        host.start(task)
+        logger.info("Transcribing %d source(s) for %s", len(task.files), peer.name)
+    return SourceReceived(received=len(task.received), started=bool(task.job_id))
 
 
 @router.get("/transcribe/{task_id}", response_model=TranscribeStatus, dependencies=ADMIN)

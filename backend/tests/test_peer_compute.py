@@ -3,6 +3,7 @@ summarization/peer.py, transcription/peer.py): two backends in this process, pai
 sync, A (a laptop) borrowing B's (a desktop's) LLMs and transcription engine through
 `httpx.ASGITransport`. No network, no iroh."""
 
+import asyncio
 import os
 
 import httpx
@@ -342,16 +343,21 @@ async def test_a_meeting_on_the_laptop_is_transcribed_by_the_desktop(nodes, tmp_
     assert a.ctx.models._engine.sources == []  # the laptop's own engine never ran
 
 
+async def start_task(client: httpx.AsyncClient, path: str, kind: str = "mixed") -> str:
+    """The upload as transcription/peer.py does it: the task, then each source's body."""
+    r = await client.post("/api/compute/transcribe", json={"sources": [{"kind": kind}]})
+    assert r.status_code == 200, r.text
+    task_id = r.json()["id"]
+    with open(path, "rb") as f:
+        r = await client.put(f"/api/compute/transcribe/{task_id}/sources/0", content=f.read())
+    assert r.status_code == 200 and r.json() == {"received": 1, "started": True}, r.text
+    return task_id
+
+
 async def test_a_task_belongs_to_the_computer_that_sent_it(nodes, tmp_path):
     a, b = nodes
     async with a.ctx.sync.client_for(a.ctx.sync_peers.get(b.id)) as as_a:
-        with open(audio(tmp_path), "rb") as f:
-            r = await as_a.post(
-                "/api/compute/transcribe",
-                data={"spec": '{"sources": [{"kind": "mixed"}]}'},
-                files=[("files", ("x.ogg", f, "application/octet-stream"))],
-            )
-    task_id = r.json()["id"]
+        task_id = await start_task(as_a, audio(tmp_path))
     await b.ctx.jobs.wait(b.ctx.compute_host.tasks[task_id].job_id)
     other = SyncPeer(
         id="c" * 12, name="C", endpoint_id="c" * 64, ticket="t", token="x", created_at=now_iso()
@@ -363,13 +369,150 @@ async def test_a_task_belongs_to_the_computer_that_sent_it(nodes, tmp_path):
 async def test_bad_uploads_are_refused(nodes, tmp_path):
     a, b = nodes
     async with a.ctx.sync.client_for(a.ctx.sync_peers.get(b.id)) as as_a:
-        with open(audio(tmp_path), "rb") as f:
-            files = [("files", ("x.ogg", f, "application/octet-stream"))]
-            two = '{"sources": [{"kind": "mixed"}, {"kind": "mic"}]}'
-            r = await as_a.post("/api/compute/transcribe", data={"spec": two}, files=files)
-            assert r.status_code == 400
-            f.seek(0)
-            odd = '{"sources": [{"kind": "video"}]}'
-            r = await as_a.post("/api/compute/transcribe", data={"spec": odd}, files=files)
-            assert r.status_code == 400
+        odd = {"sources": [{"kind": "video"}]}
+        assert (await as_a.post("/api/compute/transcribe", json=odd)).status_code == 400
+        many = {"sources": [{"kind": "mic"}] * 9}
+        assert (await as_a.post("/api/compute/transcribe", json=many)).status_code == 400
+        assert b.ctx.compute_host.tasks == {}
+        r = await as_a.post("/api/compute/transcribe", json={"sources": [{"kind": "mic"}]})
+        task_id = r.json()["id"]
+        url = f"/api/compute/transcribe/{task_id}/sources"
+        assert (await as_a.put(f"{url}/1", content=b"x")).status_code == 409  # no such source
+        assert (await as_a.put(f"{url}/0", content=b"x")).status_code == 200
+        assert (await as_a.put(f"{url}/0", content=b"x")).status_code == 409  # here already
+
+
+async def test_an_upload_streams_into_the_scratch_folder(nodes, tmp_path):
+    """The audio is written as it arrives, into this backend's scratch folder: never spooled
+    whole by a form parser into /tmp (tmpfs on some machines)."""
+    from mnemosyne.storage.crypto import scratch_dir
+
+    a, b = nodes
+    async with a.ctx.sync.client_for(a.ctx.sync_peers.get(b.id)) as as_a:
+        r = await as_a.post(
+            "/api/compute/transcribe", json={"sources": [{"kind": "mic", "suffix": ".ogg"}]}
+        )
+        task = b.ctx.compute_host.tasks[r.json()["id"]]
+        assert task.folder.parent == scratch_dir()
+
+        async def body():
+            for _ in range(3):
+                yield b"x" * (700 * 1024)
+
+        r = await as_a.put(f"/api/compute/transcribe/{task.id}/sources/0", content=body())
+    assert r.json() == {"received": 1, "started": True}
+    await b.ctx.jobs.wait(task.job_id)
+    sent = b.ctx.models._engine.sources[-1][0]
+    assert sent.path == str(task.folder / "source-0.ogg")
+    assert b.ctx.models._engine.transcribed_paths[-1].endswith(".ogg")
+
+
+async def test_abandoned_and_cancelled_uploads_are_dropped(nodes, tmp_path):
+    from mnemosyne.services import peer_compute
+
+    a, b = nodes
+    host = b.ctx.compute_host
+    peer_a = b.ctx.sync_peers.get(a.id)
+    stalled = host.new_task(peer_a, [{"kind": "mic"}], {}, [".ogg"])
+    stalled.files[0].write_bytes(b"half")
+    # A job cancelled while it waited never ran its own clean-up.
+    queued = host.new_task(peer_a, [{"kind": "mic"}], {}, [".ogg"])
+    queued.files[0].write_bytes(b"audio")
+    queued.received.add(0)
+    b.ctx.jobs._limits["peer_transcribe"] = asyncio.Semaphore(0)  # waits for good
+    host.start(queued)
+    await asyncio.sleep(0)  # the job waits for its turn
+    await b.ctx.jobs.cancel(queued.job_id)
+    host.prune(now=stalled.touched_at + peer_compute.UPLOAD_IDLE + 1)
+    assert stalled.id not in host.tasks and not stalled.folder.exists()
+    assert not queued.folder.exists() and queued.finished_at
+
+
+async def test_a_failed_transcription_there_is_dropped_there(nodes, tmp_path):
+    """The fallback runs here: the other computer forgets the task at once."""
+    a, b = nodes
+    a.ctx.settings.transcribe_on = b.id
+    b.ctx.models._engine.fail = True
+    engine = await a.ctx.models.job_engine()
+    engine.poll_interval = 0.01
+    segments = [s async for s in engine.transcribe_sources([AudioSource(audio(tmp_path))])]
+    assert [s.text for s in segments] == ["Done here."] and engine.used_fallback
     assert b.ctx.compute_host.tasks == {}
+
+
+async def test_stopping_during_the_upload_stops_it_there(nodes, tmp_path, monkeypatch):
+    a, b = nodes
+    a.ctx.settings.transcribe_on = b.id
+
+    async def stopped(self, client, task_id, n, path):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(PeerEngine, "_send", stopped)
+    engine = await a.ctx.models.job_engine()
+    with pytest.raises(asyncio.CancelledError):
+        [s async for s in engine.transcribe_sources([AudioSource(audio(tmp_path))])]
+    assert b.ctx.compute_host.tasks == {}
+    assert not any(j.kind == "peer_transcribe" for j in b.ctx.jobs.list())
+
+
+async def test_a_meeting_for_the_team_is_transcribed_here(nodes):
+    """A meeting waiting to move to the team this computer is in: its audio goes to the
+    team's computer only, never to this person's other computer."""
+    from mnemosyne.services.team_move import PendingMove
+
+    a, b = nodes
+    a.ctx.settings.transcribe_on = b.id
+    a.ctx.team_moves.store.pending["m1"] = PendingMove(session_id="m1", added_at=now_iso())
+    assert isinstance(await a.ctx.models.job_engine(session_id="m1"), FakeEngine)
+    assert isinstance(await a.ctx.models.job_engine(session_id="m2"), PeerEngine)
+
+
+async def test_an_english_only_transcriber_refuses_before_the_audio_is_sent(
+    nodes, tmp_path, monkeypatch
+):
+    """B's transcriber is Phonon-2 (English only): a meeting in another language, or one
+    left to auto-detect, is refused up front and transcribed here."""
+    from mnemosyne.transcription import registry
+
+    a, b = nodes
+    monkeypatch.setattr(registry, "resolve_transcriber", lambda settings, kind=None: "phonon")
+    a.ctx.settings.transcribe_on = b.id
+    for language in ("de", ""):
+        a.ctx.settings.language = language
+        engine = await a.ctx.models.job_engine()
+        stages = []
+        segments = [
+            s
+            async for s in engine.transcribe_sources(
+                [AudioSource(audio(tmp_path))], lambda st, f, stages=stages: stages.append(st)
+            )
+        ]
+        assert [s.text for s in segments] == ["Done here."] and engine.used_fallback
+        assert any("Phonon-2, does English only" in st for st in stages)
+    assert b.ctx.models._engine.sources == [] and b.ctx.compute_host.tasks == {}
+
+
+async def test_a_summary_reads_the_desktops_limits_first(nodes):
+    """Nothing listed the desktop's models since this backend started: the summary still
+    splits for its built-in model's small context."""
+    a, b = nodes
+    local = FakeProvider(models=["qwen3-4b"], summary='{"summary": "Part."}')
+    local.max_chars = 300
+    b.ctx.summarizer.providers = {**b.ctx.summarizer.local_providers, "local": local}
+    segments = [
+        {"text": f"Line {n} of a long meeting.", "speaker": "S", "start": n, "end": n + 1}
+        for n in range(40)
+    ]
+    await a.ctx.summarizer.summarize(segments, peer_name(b), "local/qwen3-4b")
+    assert len(local.calls) > 2  # parts, then the merge
+
+
+async def test_without_the_desktops_limits_its_built_in_model_is_assumed(nodes):
+    from mnemosyne.summarization.local import LocalProvider
+
+    a, b = nodes
+    a.ctx.sync_peers.update(b.id, listen=None)
+    provider = a.ctx.summarizer.providers[peer_name(b)]
+    await provider.prepare()
+    assert provider.max_chars_for("local/qwen3-4b") == LocalProvider.max_chars
+    assert provider.max_chars_for("vllm/small") == 0
