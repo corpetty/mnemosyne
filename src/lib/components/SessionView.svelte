@@ -340,11 +340,11 @@
 						<div class="@4xl:order-2 min-w-0 space-y-4">
 							<div class="flex justify-end"><GuestNotesMenu compact /></div>
 							<CopilotPanel />
+							<ResourcesCard compact />
 							<section class="rounded-lg border border-gray-800 bg-gray-900/40 p-3 space-y-2" aria-label="Notes">
 								<h3 class="text-xs font-semibold uppercase tracking-wide text-gray-400">Notes</h3>
 								<NotesEditor maxHeight="max-h-[50vh] overflow-y-auto" />
 							</section>
-							<ResourcesCard compact />
 							<HistoryCard />
 						</div>
 						<div class="@4xl:order-1 min-w-0"><LiveTranscript tall /></div>
@@ -401,13 +401,13 @@
 		{:else if uiState.activeTab === 'summary'}
 			<SummaryView />
 		{:else if uiState.activeTab === 'notes'}
+			{#if !sharedFrom}
+				<div class="mb-4"><ResourcesCard /></div>
+			{/if}
 			{#if sharedFrom && shareStatus && !shareStatus.parts.notes}
 				<p class="text-sm text-gray-500">{contactsState.name(sharedFrom)} didn't share the notes.</p>
 			{:else}
 				<NotesEditor />
-			{/if}
-			{#if !sharedFrom}
-				<div class="mt-4"><ResourcesCard /></div>
 			{/if}
 		{:else if uiState.activeTab === 'export'}
 			{#if sharedFrom}
