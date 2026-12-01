@@ -1955,6 +1955,42 @@ start, every 30 s, on a poke and after the sidecar dials the peers again; local 
 peers. Meetings from before sync count their revisions under this computer's sync id from the
 first start on.
 
+## Paired computers' models (`/api/compute`)
+
+A computer paired for library sync lends its LLMs and its transcription engine to the person's
+other computers (services/peer_compute.py). Only a sync peer's DESKTOP token is accepted (403
+for anything else, the admin token included; 409 on a dedicated team server; on a computer that
+hosts a team, the owner's channels only, like `/api/sync`). Borrowing (`peer:` providers,
+`transcribe_on`) is off in team mode, hosting included: team meetings never leave the host.
+
+- `GET /api/compute/models` → `{providers: [{provider, models, max_chars}]}`: the lent providers
+  (`vllm`, `ollama`, `local`; never `openai`/`anthropic`, never another computer's), the default
+  provider and model first. `max_chars`: transcript characters per request (0 = no limit).
+- `POST /api/compute/complete` `{provider, model, system, user, think}` → `{text, provider,
+  model}`. Blank provider: the default when lent, else the first lent; blank model: the
+  provider's default or first. 400 for a provider not lent, 502 when it failed here.
+- `POST /api/compute/transcribe` `{sources: [{kind, speaker_label, suffix}], options: {language,
+  min_speakers, max_speakers, echo_dedup, echo_similarity, mic_speech_gate}}` → `{id}`: a task
+  waiting for its audio. `409` when this computer's transcriber cannot do the language (Phonon-2
+  here and a language other than English, blank included), said before any audio is sent.
+- `PUT /api/compute/transcribe/{id}/sources/{n}` (the raw audio as the body) →
+  `{received, started}`: written to the backend's scratch folder as it arrives (never spooled
+  whole), kept there until the job ends. The last source queues a `peer_transcribe` job (no
+  session; it waits for this computer's `transcribe` jobs). `409` for a source already sent or not
+  in the task. An upload that breaks off drops the task; one that stops arriving for 10 minutes
+  is dropped at the next task.
+- `GET /api/compute/transcribe/{id}` → `{id, state, message, progress, engine, error, result}`;
+  `state` is `queued`, `running`, `done`, `failed` or `cancelled`. When done, `result` is
+  `{segments: [TranscriptSegment + source], embeddings, dropped_echo, dropped_noise}`.
+- `DELETE /api/compute/transcribe/{id}`: stop it and forget the result. Only the computer that
+  sent it sees a task.
+
+On the borrowing side, each sync peer is a provider `peer:<sync id>` in `GET /api/models`
+(`label` "<name> (paired computer)", models `<provider>/<model>`), and the setting `transcribe_on`
+(a sync id) sends final transcriptions there, with `transcribe_on_fallback` (default on) to
+transcribe here when it cannot. The result's `embeddings` come with their voice `space`
+(`pyannote`, `wespeaker-r34`), so they are only matched against voices of that space.
+
 ## Narration voices
 
 Reading text aloud in a voice the person enrolled (docs/plans/2026-11-20-narration-voices.md;
