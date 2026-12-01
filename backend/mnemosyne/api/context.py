@@ -161,7 +161,8 @@ class AppContext:
         self.sessions.is_recording = lambda sid: sid in self.active_recordings
         self.repo.on_new_session = self._new_session
         self.repo.after_summary = self._summary_changed
-        self.sessions.before_delete = self._forget_publications
+        self.sessions.before_delete = self._before_meeting_delete
+        self.storage.after_erase = self._forget_narrations
         # Edits in the notes' Summary section flow back into the summary from the first fold.
         from ..services import notes_summary
 
@@ -242,6 +243,29 @@ class AppContext:
         )
         self._summary_syncs.add(task)
         task.add_done_callback(self._summary_syncs.discard)
+
+    def _forget_narrations(self, session_id: str) -> None:
+        from ..services import narration
+
+        narration.forget_meeting(self, session_id)
+
+    def _before_meeting_delete(self, session_id: str):
+        """Before a meeting is deleted: what to do once it is. Its publications and guest notes
+        (`_forget_publications`), then its narrations, which go even when those could not."""
+        try:
+            publications = self._forget_publications(session_id)
+        except Exception:
+            logger.warning("Could not prepare %s for deletion", session_id, exc_info=True)
+            publications = None
+
+        def after() -> None:
+            try:
+                if publications is not None:
+                    publications()
+            finally:
+                self._forget_narrations(session_id)
+
+        return after
 
     def _forget_publications(self, session_id: str):
         from ..services import guest_notes
@@ -476,6 +500,13 @@ class AppContext:
         if calendar_source(settings) != self.calendar.source:
             self.calendar = CalendarService(calendar_source(settings))
         await self.models.apply_settings(settings)
+        if (settings.synthesizer, settings.kitten_weights) != (
+            before.synthesizer,
+            before.kitten_weights,
+        ):
+            from ..services import narration
+
+            narration.forget_engine(self)  # built from the new choice on the next narration
         await self.apply_remote_access()
 
     def submit_supervision_scan(self):
@@ -674,8 +705,12 @@ class AppContext:
         while True:
             await asyncio.sleep(interval_seconds)
             try:
-                await self.models.unload_if_idle(busy=self.busy())
+                busy = self.busy()
+                await self.models.unload_if_idle(busy=busy)
+                from ..services import narration
                 from ..services.local_llm import manager
+
+                await narration.unload_if_idle(self, busy=busy)
 
                 idle = self.settings.unload_models_after_minutes * 60
                 if not self.jobs.list(active_only=True):
@@ -939,6 +974,9 @@ class AppContext:
             await self.team_moves.stop()
         await self.jobs.shutdown()
         await self.models.unload()
+        from ..services import narration
+
+        await narration.unload(self)
         from ..services import guest_notes, shared_notes
 
         self._loop = None  # nothing is scheduled any more
