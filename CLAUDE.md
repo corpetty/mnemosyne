@@ -784,7 +784,7 @@ record: team meetings never leave the host and a member's personal meetings neve
 Browser members from home: Tailscale machine sharing of the host only (docs/team-server.md "Members from home"). e2e as in Gotchas.
 Out of scope: dedicated servers taking app members, more than one team per computer, an offline team cache, Windows.
 
-Narration voices (unreleased, docs/plans/2026-11-20-narration-voices.md, API in docs/api-reference.md "Narration voices"): a
+Narration voices (released as 0.34.0, docs/plans/2026-11-20-narration-voices.md, API in docs/api-reference.md "Narration voices"): a
 person enrols their own voice and narrates summaries, digests, notes, follow-ups or any text in it. `Synthesizer` Protocol in
 backend/mnemosyne/synthesis/engine.py, built by registry.py (`synthesizer` auto|qwen3|kitten|demo|none; auto prefers
 Qwen3-TTS). Engines are `EngineSpec`s (synthesis/workers.py) run by one worker, tts_worker.py `--engine`, which answers on a
