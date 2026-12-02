@@ -37,6 +37,7 @@ from pathlib import Path
 
 from ..synthesis import kitten, qwen3
 from ..synthesis.workers import AUDIOSEAL_REVISION, WORKER, EngineSpec, python_of, worker_env
+from . import uv_steps
 
 logger = logging.getLogger(__name__)
 
@@ -176,22 +177,7 @@ def verify(spec: EngineSpec, data_dir: Path) -> None:
 
 
 async def _run(args: list[str], report: Report, done: float, env: dict[str, str]) -> None:
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        stdin=asyncio.subprocess.DEVNULL,
-        env=env,
-    )
-    assert proc.stdout is not None
-    tail: list[str] = []
-    async for raw in proc.stdout:
-        line = raw.decode(errors="replace").strip()
-        if line:
-            tail = (tail + [line])[-20:]
-            report(line[:200], done)
-    if await proc.wait() != 0:
-        raise RuntimeError("Installing the voice engine failed: " + " | ".join(tail[-5:]))
+    await uv_steps.run(args, report, done, env, "Installing the voice engine failed")
 
 
 async def install(
@@ -218,12 +204,11 @@ async def install(
     python = python_of(root)
     (root / "installed").unlink(missing_ok=True)
     root.mkdir(parents=True, exist_ok=True)
-    env = {
-        **os.environ,
-        "UV_PYTHON_DOWNLOADS": "never",
-        "UV_NO_PROGRESS": "1",
-        "VIRTUAL_ENV": "",
-    }
+    env = uv_steps.uv_env(
+        UV_PYTHON_DOWNLOADS="never",
+        UV_NO_PROGRESS="1",
+        VIRTUAL_ENV="",
+    )
     if not python.exists():
         report(f"Making {spec.title}'s environment", 0.02)
         await _run([uv, "venv", "--python", sys.executable, str(root / "venv")], report, 0.02, env)

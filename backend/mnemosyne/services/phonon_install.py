@@ -42,6 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..transcription.transcribers import phonon
+from . import uv_steps
 
 logger = logging.getLogger(__name__)
 
@@ -108,23 +109,7 @@ def _pin(name: str, file: Path | None = None) -> str:
 
 
 async def _run(args: list[str], report: Report, done: float, env: dict[str, str]) -> None:
-    """Run a uv step, passing its output lines on as progress messages."""
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        stdin=asyncio.subprocess.DEVNULL,
-        env=env,
-    )
-    assert proc.stdout is not None
-    tail: list[str] = []
-    async for raw in proc.stdout:
-        line = raw.decode(errors="replace").strip()
-        if line:
-            tail = (tail + [line])[-20:]
-            report(line[:200], done)
-    if await proc.wait() != 0:
-        raise RuntimeError("Installing Phonon failed: " + " | ".join(tail[-5:]))
+    await uv_steps.run(args, report, done, env, "Installing Phonon failed")
 
 
 async def install(data_dir: Path, report: Report, uv: str | None = None) -> None:
@@ -140,12 +125,11 @@ async def install(data_dir: Path, report: Report, uv: str | None = None) -> None
     phonon._refused.pop(root, None)  # installing again is the way out of a refusal
     phonon._cpu_fallback.discard(root)  # and tries the Mac's MLX engine again
     root.mkdir(parents=True, exist_ok=True)
-    env = {
-        **os.environ,
-        "UV_PYTHON_DOWNLOADS": "never",  # the backend's own Python, no other
-        "UV_NO_PROGRESS": "1",
-        "VIRTUAL_ENV": "",
-    }
+    env = uv_steps.uv_env(
+        UV_PYTHON_DOWNLOADS="never",  # the backend's own Python, no other
+        UV_NO_PROGRESS="1",
+        VIRTUAL_ENV="",
+    )
     if not python.exists():
         report("Making Phonon's environment", 0.02)
         await _run([uv, "venv", "--python", sys.executable, str(venv)], report, 0.02, env)

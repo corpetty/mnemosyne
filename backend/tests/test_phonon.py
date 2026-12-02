@@ -490,10 +490,11 @@ async def test_a_forced_engine_has_no_fallback_and_its_own_server(
 
 @pytest.mark.anyio
 async def test_a_failed_install_is_not_used(fake_uv, tmp_path, monkeypatch):
-    from mnemosyne.services import phonon_install
+    from mnemosyne.services import phonon_install, uv_steps
 
     monkeypatch.setenv("FAKE_UV_FAIL", "1")
-    with pytest.raises(RuntimeError, match="Failed to fetch"):
+    monkeypatch.setattr(uv_steps, "RETRY_DELAYS", (0.0, 0.0))
+    with pytest.raises(RuntimeError, match="Installing Phonon failed: .*Failed to fetch"):
         await phonon_install.install(tmp_path / "data", lambda m, f: None)
     assert not phonon_install.installed(tmp_path / "data")
 
