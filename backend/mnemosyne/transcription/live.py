@@ -465,6 +465,19 @@ class LiveTranscriber:
                 }
             )
 
+    def set_text(self, kind: str, start: float, end: float, text: str) -> bool:
+        """A committed line corrected by hand (routes/live_flags.py): the copilot and a window that
+        picks the recording up again read the corrected text. True when the line was found."""
+        for i, s in enumerate(self.committed):
+            if (
+                self.committed_kind[i] == kind
+                and abs(s.start - start) < 1e-6
+                and abs(s.end - end) < 1e-6
+            ):
+                s.text = text
+                return True
+        return False
+
     def rename(self, old: str, new: str) -> None:
         """Show `new` for every line and speaker labelled `old` (a voice-profile match)."""
         if not self.names.rename(old, new):

@@ -22,7 +22,7 @@ from .. import access
 from ..models.ask import Ask, Citation, Passage, PassageLine
 from ..models.comment import TARGET_LABELS, Comment
 from ..models.digest import Digest
-from ..models.live_flag import LiveFlag
+from ..models.live_flag import LiveEdit, LiveFlag
 from ..models.search import CommentHit, SearchHit, SegmentHit
 from ..models.session import (
     AgendaItem,
@@ -282,6 +282,21 @@ CREATE TABLE IF NOT EXISTS live_flags (
     part INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS live_flags_session ON live_flags(session_id);
+-- Live lines corrected while recording: the final transcript makes the same corrections where
+-- it heard the same words (services/live_flags.py). One per line: (part, source, start, "end").
+-- Kept on this computer only: transcription runs where the audio is.
+CREATE TABLE IF NOT EXISTS live_edits (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    part INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    start REAL NOT NULL,
+    "end" REAL NOT NULL,
+    heard TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (session_id, part, source, start, "end")
+);
 
 -- Resources (links, files) in a library; a meeting lists those attached to it.
 -- path: a file's place under <data_dir>/assets (relative, so backups move), maybe .enc.
@@ -2183,6 +2198,98 @@ class SessionRepository(VoiceRows):
             )
             for r in rows
         ]
+
+    def set_live_edit(
+        self,
+        session_id: str,
+        source: str,
+        start: float,
+        end: float,
+        heard: str,
+        text: str,
+        part: int = 0,
+    ) -> LiveEdit | None:
+        """Correct a live line (one edit per line: a second one replaces the text and keeps what
+        was first heard). Back to what was heard, the edit goes: None."""
+        from uuid import uuid4
+
+        self._check_write(session_id)
+        key = (session_id, part, source, start, end)
+        with self._lock, self._conn:
+            row = self._conn.execute(
+                "SELECT * FROM live_edits WHERE session_id=? AND part=? AND source=? AND start=?"
+                ' AND "end"=?',
+                key,
+            ).fetchone()
+            heard = row["heard"] if row is not None else heard
+            if text.strip() == heard.strip():
+                if row is not None:
+                    self._conn.execute("DELETE FROM live_edits WHERE id=?", (row["id"],))
+                    self._touch(session_id)
+                return None
+            edit = LiveEdit(
+                id=row["id"] if row is not None else str(uuid4())[:8],
+                source=source,
+                start=start,
+                end=end,
+                part=part,
+                heard=heard,
+                text=text,
+                created_at=datetime.now(),
+            )
+            self._conn.execute(
+                'INSERT OR REPLACE INTO live_edits (id, session_id, part, source, start, "end",'
+                " heard, text, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (
+                    edit.id,
+                    session_id,
+                    part,
+                    source,
+                    start,
+                    end,
+                    heard,
+                    text,
+                    edit.created_at.isoformat(),
+                ),
+            )
+            self._touch(session_id)
+        return edit
+
+    def list_live_edits(self, session_id: str) -> list[LiveEdit]:
+        """The corrected live lines of a meeting; empty when the caller may not see it."""
+        if self._owner(session_id) is None or not self._readable(session_id):
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM live_edits WHERE session_id=? ORDER BY part, start, created_at",
+                (session_id,),
+            ).fetchall()
+        return [
+            LiveEdit(
+                id=r["id"],
+                source=r["source"],
+                start=r["start"],
+                end=r["end"],
+                part=r["part"],
+                heard=r["heard"],
+                text=r["text"],
+                created_at=datetime.fromisoformat(r["created_at"]),
+            )
+            for r in rows
+        ]
+
+    def delete_live_edit(self, session_id: str, edit_id: str) -> LiveEdit | None:
+        """Take a correction back; the edit that was removed, or None."""
+        self._check_write(session_id)
+        gone = next((e for e in self.list_live_edits(session_id) if e.id == edit_id), None)
+        if gone is None:
+            return None
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM live_edits WHERE id=? AND session_id=?", (edit_id, session_id)
+            )
+            self._touch(session_id)
+        return gone
 
     def delete_live_flag(self, session_id: str, flag_id: str) -> bool:
         self._check_write(session_id)

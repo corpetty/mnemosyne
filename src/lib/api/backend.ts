@@ -10,6 +10,7 @@ import type {
   LibraryAsset,
   AgendaItem,
   Bookmark,
+  LiveEdit,
   LiveFlag,
   SessionHistory,
   AddCorrectionResult,
@@ -401,6 +402,20 @@ export async function addLiveFlag(
 
 export async function deleteLiveFlag(sessionId: string, flagId: string): Promise<void> {
   await request(`/api/sessions/${sessionId}/live-flags/${flagId}`, { method: 'DELETE' });
+}
+
+/** Live lines corrected while recording; the final transcript makes the same corrections. */
+export async function getLiveEdits(sessionId: string): Promise<LiveEdit[]> {
+  return request(`/api/sessions/${sessionId}/live-edits`);
+}
+
+/** Correct a live line (its source and the seconds the live_segment event gave). Text set back to
+ *  what was heard takes the correction back: null. */
+export async function setLiveEdit(
+  sessionId: string,
+  line: { source: string; start: number; end: number; heard: string; text: string }
+): Promise<LiveEdit | null> {
+  return request(`/api/sessions/${sessionId}/live-edits`, { method: 'PUT', body: JSON.stringify(line) });
 }
 
 /** Glossary entries a transcript correction suggests (a misheard name, product, acronym). */

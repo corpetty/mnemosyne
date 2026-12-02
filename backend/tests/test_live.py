@@ -277,3 +277,13 @@ def test_cpu_pressure_on_linux_without_psi_is_unknown(tmp_path, monkeypatch):
 
     monkeypatch.setattr("sys.platform", "linux")
     assert live.cpu_pressure(tmp_path / "missing") is None
+
+
+def test_a_corrected_line_is_what_the_copilot_reads():
+    live = LiveTranscriber(DurationTranscriber(), [], lambda e: None, "s1")
+    for kind, start, text in (("mic", 1.0, "the nemo seen app"), ("system", 1.0, "hello")):
+        live.committed.append(TranscriptSegment(text=text, speaker="S", start=start, end=2.5))
+        live.committed_kind.append(kind)
+    assert live.set_text("mic", 1.0, 2.5, "the Mnemosyne app")
+    assert [s.text for s in live.committed] == ["the Mnemosyne app", "hello"]
+    assert not live.set_text("mic", 9.0, 9.5, "gone")  # no such line

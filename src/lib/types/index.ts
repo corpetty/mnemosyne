@@ -14,6 +14,7 @@ export type RecordingStatus = S['RecordingStatus'];
 export type ActiveRecording = S['ActiveRecording'];
 export type Bookmark = S['Bookmark'];
 export type LiveFlag = S['LiveFlag'];
+export type LiveEdit = S['LiveEdit'];
 export type Comment = S['Comment'];
 export type CommentThread = S['CommentThread'];
 export type SessionComments = S['SessionComments'];
@@ -196,6 +197,7 @@ export type BackendEvent =
   | { type: 'live_segment'; session_id: string; source: string; segment: TranscriptSegment }
   | { type: 'live_partial'; session_id: string; source: string; speaker: string; text: string }
   | { type: 'live_status'; session_id: string; message: string }
+  | { type: 'live_edits'; session_id: string } // a live line was corrected or its correction taken back
   | { type: 'live_relabel'; session_id: string; old: string; new: string }
   | {
       type: 'live_labels';

@@ -103,7 +103,12 @@ MAX_MEDIA = 1000  # image parts of a v2 hand-off (the meeting's 50 MB cap applie
 MEDIA_PREFIX = "media:"
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 # Kinds of events after which a meeting's audio may no longer be replaced.
-_TRANSCRIBED = {"transcribed", "transcribe_failed", "flagged_lines_removed"}
+_TRANSCRIBED = {
+    "transcribed",
+    "transcribe_failed",
+    "flagged_lines_removed",
+    "live_corrections_kept",
+}
 _NOT_A_STREAM = {"imported", "combined", "handed_over"}
 
 

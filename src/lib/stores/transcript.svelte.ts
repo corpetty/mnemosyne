@@ -1,4 +1,4 @@
-import type { BackendEvent, Job, LiveFlag, TranscriptSegment } from '$lib/types/index.js';
+import type { BackendEvent, Job, LiveEdit, LiveFlag, TranscriptSegment } from '$lib/types/index.js';
 import * as api from '$lib/api/backend.js';
 import { wsState } from './websocket.svelte.js';
 
@@ -52,6 +52,8 @@ class TranscriptState {
   liveSegments = $state<LiveLine[]>([]);
   /** Live lines marked "Not said", by `flagKey` (survives speaker relabels: it is not on the line). */
   liveFlags = $state<Record<string, LiveFlag>>({});
+  /** Live lines corrected by hand, by `flagKey` like the flags. */
+  liveEdits = $state<Record<string, LiveEdit>>({});
   /** Added to live times after a restarted capture (continueLive). */
   liveOffset = 0;
   /** Start times of live lines where a mention keyword was heard. */
@@ -161,6 +163,10 @@ class TranscriptState {
       case 'live_status':
         if (msg.session_id === this.liveSessionId) this.liveStatus = msg.message;
         break;
+      case 'live_edits':
+        // Corrected here or in another window: the corrections are read again.
+        if (msg.session_id === this.liveSessionId) void this.loadEdits(msg.session_id).catch(() => {});
+        break;
       case 'live_labels':
         // The recording so far was re-diarized: these lines have a better speaker now.
         if (msg.session_id === this.liveSessionId) {
@@ -196,6 +202,7 @@ class TranscriptState {
     this.liveOffset = 0;
     this.liveSegments = [];
     this.liveFlags = {};
+    this.liveEdits = {};
     this.livePartials = {};
     this.mentionStarts = [];
     this.liveStatus = 'Starting...';
@@ -252,6 +259,49 @@ class TranscriptState {
     if (this.liveSessionId === sessionId) this.liveFlags = rest;
   }
 
+  /** Is the line from the part being recorded now? Only those can be corrected: an earlier
+   *  part's lines would be stored under the wrong part. */
+  inCurrentPart(line: LiveLine): boolean {
+    return Math.abs(line.start - (line.rawStart ?? line.start) - this.liveOffset) < 1e-6;
+  }
+
+  /** A live line's text as shown: corrected by hand, else as it was heard. */
+  textOf(line: LiveLine): string {
+    if (line.source === undefined) return line.text;
+    const key = this.flagKey(line.source, line.rawStart ?? line.start, line.rawEnd ?? line.end);
+    return this.liveEdits[key]?.text ?? line.text;
+  }
+
+  /** Was this live line corrected by hand? (The correction, with what was heard.) */
+  editOf(line: LiveLine): LiveEdit | undefined {
+    if (line.source === undefined) return undefined;
+    return this.liveEdits[this.flagKey(line.source, line.rawStart ?? line.start, line.rawEnd ?? line.end)];
+  }
+
+  /** Correct a live line; the final transcript makes the same correction. Text set back to what
+   *  was heard takes the correction back. Throws on failure. */
+  async editLine(line: LiveLine, text: string): Promise<void> {
+    const sessionId = this.liveSessionId;
+    if (!sessionId || line.source === undefined) return;
+    const start = line.rawStart ?? line.start;
+    const end = line.rawEnd ?? line.end;
+    const heard = this.editOf(line)?.heard ?? line.text;
+    const edit = await api.setLiveEdit(sessionId, { source: line.source, start, end, heard, text });
+    if (this.liveSessionId !== sessionId) return;
+    const key = this.flagKey(line.source, start, end);
+    const rest = { ...this.liveEdits };
+    if (edit) rest[key] = edit;
+    else delete rest[key];
+    this.liveEdits = rest;
+  }
+
+  /** Load the meeting's corrections (after a reconnect, another window's edit). */
+  async loadEdits(sessionId: string): Promise<void> {
+    const edits = await api.getLiveEdits(sessionId);
+    if (this.liveSessionId !== sessionId) return;
+    this.liveEdits = Object.fromEntries(edits.map((e) => [this.flagKey(e.source, e.start, e.end), e]));
+  }
+
   /** Load the meeting's flags (after a reconnect, or opening the recording screen again). */
   async loadFlags(sessionId: string): Promise<void> {
     const flags = await api.getLiveFlags(sessionId);
@@ -264,6 +314,7 @@ class TranscriptState {
     this.mentionStarts = [];
     this.liveSegments = [];
     this.liveFlags = {};
+    this.liveEdits = {};
     this.livePartials = {};
     this.liveStatus = '';
   }

@@ -47,12 +47,51 @@
 		const id = transcriptState.liveSessionId;
 		if (!show || !id || !wsState.connected) return;
 		transcriptState.loadFlags(id).catch(() => {});
+		transcriptState.loadEdits(id).catch(() => {});
 	});
+
+	const keyOf = (line: LiveLine) => `${line.source}|${line.rawStart ?? line.start}|${line.rawEnd ?? line.end}`;
+
+	// Correcting a line: one at a time, in place. Enter keeps it, Escape leaves it as it was.
+	let editing = $state<string | null>(null);
+	let draft = $state('');
+	function canEdit(line: LiveLine, flagged: boolean): boolean {
+		return recordingHere && !flagged && line.source !== undefined && transcriptState.inCurrentPart(line);
+	}
+	function startEdit(line: LiveLine) {
+		editing = keyOf(line);
+		draft = transcriptState.textOf(line);
+		following = false; // new lines must not scroll the line being corrected away
+	}
+	function focusInput(el: HTMLInputElement) {
+		el.focus();
+		el.select();
+	}
+	async function saveEdit(line: LiveLine) {
+		if (editing !== keyOf(line)) return;
+		editing = null;
+		const text = draft.replace(/\s+/g, ' ').trim();
+		if (!text || text === transcriptState.textOf(line)) return;
+		try {
+			await transcriptState.editLine(line, text);
+		} catch (e) {
+			toastState.error(e instanceof Error ? e.message : 'Could not correct the line');
+		}
+	}
+	function onEditKey(e: KeyboardEvent, line: LiveLine) {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			void saveEdit(line);
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			editing = null;
+		}
+	}
 
 	// Lines whose request is out, so a double click does not send two.
 	let busy = $state<Record<string, boolean>>({});
 	async function toggleFlag(line: LiveLine, flagged: boolean) {
-		const key = `${line.source}|${line.rawStart ?? line.start}|${line.rawEnd ?? line.end}`;
+		const key = keyOf(line);
 		if (busy[key]) return;
 		busy[key] = true;
 		try {
@@ -81,10 +120,44 @@
 			{#each transcriptState.liveSegments as seg}
 				{@const hit = mentioned.has(seg.start)}
 				{@const flagged = !!transcriptState.flagOf(seg)}
+				{@const edit = transcriptState.editOf(seg)}
+				{@const editable = canEdit(seg, flagged)}
 				<div class="group flex gap-3 {hit ? 'rounded bg-amber-900/30 ring-1 ring-amber-700/60' : ''}" title={hit ? 'You were mentioned' : undefined}>
 					<span class="w-12 text-right text-xs font-mono text-gray-600 flex-shrink-0">{formatTime(seg.start)}</span>
 					<span class="w-20 flex-shrink-0 font-medium {transcriptState.getSpeakerColor(seg.speaker)}">{seg.speaker}</span>
-					<span class="flex-1 {flagged ? 'text-gray-600 line-through' : 'text-gray-300'}">{seg.text}</span>
+					{#if editing === keyOf(seg)}
+						<input
+							type="text"
+							bind:value={draft}
+							use:focusInput
+							onkeydown={(e) => onEditKey(e, seg)}
+							onblur={() => saveEdit(seg)}
+							aria-label="Correct the line"
+							class="flex-1 min-w-0 -my-0.5 rounded border border-gray-700 bg-gray-950 px-1.5 py-0.5 text-sm text-gray-100 focus:border-blue-600 focus:outline-none"
+						/>
+					{:else}
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<span
+							class="flex-1 {flagged ? 'text-gray-600 line-through' : 'text-gray-300'}"
+							ondblclick={() => editable && startEdit(seg)}
+						>{transcriptState.textOf(seg)}{#if edit}<span
+									class="ml-1.5 text-xs text-gray-600"
+									title="Heard: “{edit.heard}”. The final transcript makes the same correction."
+								>edited</span>{/if}</span>
+					{/if}
+					{#if editable && editing !== keyOf(seg)}
+						<button
+							type="button"
+							onclick={() => startEdit(seg)}
+							aria-label="Correct the line"
+							title="Correct the line"
+							class="flex-shrink-0 self-start px-1 text-gray-500 hover:text-gray-200 opacity-0 group-hover:opacity-100 focus:opacity-100"
+						>
+							<svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M10.5 2.5l3 3L6 13H3v-3z" />
+							</svg>
+						</button>
+					{/if}
 					{#if flagged}
 						<button
 							type="button"

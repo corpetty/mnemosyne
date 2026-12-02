@@ -878,6 +878,23 @@ button, Ctrl+M, the tray's "Mark this moment", `mnemosyne --mark`). Kept as (par
 `bookmarks`; the summary is told to cover those moments; the Obsidian note lists them.
 Changes publish `{type: "bookmarks", session_id}`.
 
+### Live lines while recording: `GET|POST /api/sessions/{session_id}/live-flags` · `DELETE …/live-flags/{id}` · `GET|PUT /api/sessions/{session_id}/live-edits` · `DELETE …/live-edits/{id}`
+A live line is named by its `source` and the `start`/`end` its `live_segment` event gave (seconds
+into the part), and `part` (left out: the part being recorded now).
+
+- **Not said**: `POST …/live-flags` `{source, start, end, text}` → `LiveFlag`. The final
+  transcription drops that source's lines at least half inside the span (history
+  `flagged_lines_removed`).
+- **Corrected**: `PUT …/live-edits` `{source, start, end, heard, text}` → `LiveEdit {id, source,
+  start, end, part, heard, text, created_at}`, one per line; a second PUT replaces `text` and keeps
+  the first `heard`; `text` equal to what was heard takes the correction back (`null`). While that
+  part is recording, the live transcriber's line gets the text (the copilot and a window that picks
+  the recording up read it). The final transcription makes each changed run of words again in
+  that source's lines overlapping the span, where they have the words that were heard (case and
+  punctuation aside; history `live_corrections_kept`); a final transcript that heard it otherwise
+  is left alone. Corrections stay on the recording computer (transcription runs there).
+  Changes publish `{type: "live_edits", session_id}`.
+
 ### Comments: `GET|POST /api/sessions/{session_id}/comments` · `PATCH|DELETE …/comments/{id}` · `POST …/{id}/resolve|reopen`
 Threads on a meeting (services/comments.py). `GET` → `SessionComments` `{threads: [{root,
 replies}], can_comment}`, oldest first. `POST` `CommentCreate` `{text, target, target_id?,
@@ -2069,6 +2086,7 @@ Then every backend event, in order:
 | `status` | `session_id`, `message` | Human-readable stage text (`Loading models...`, `Transcribing...`, `Transcription complete`) |
 | `error` | `session_id`, `message` | A stage failed |
 | `live_status` | `session_id`, `message` | Live transcriber state (`Loading live transcriber...`, `Live`) |
+| `live_edits` | `session_id` | A live line was corrected or its correction taken back: read `GET …/live-edits` again |
 | `live_segment` | `session_id`, `source` (`mic`/`system`/`mixed`), `segment` | A provisional segment committed by the live transcriber (absolute times, no words); `speaker` is a saved voice's name, `Speaker N`, or the channel label |
 | `live_relabel` | `session_id`, `old`, `new` | A live speaker was recognised as a saved voice or as a speaker of an earlier part of the meeting, or two live speakers were merged; relabel earlier live lines |
 | `live_labels` | `session_id`, `source`, `labels: [{start, old, new}]` | Some live lines of `source` have a better speaker now: with Nemotron streaming (`live_diarizer`), lines shown before the stream had scored their end; with voice clustering, after re-diarizing the recording so far (every `live_rediarize_seconds`). Give the line starting at `start` and labelled `old` the speaker `new` |

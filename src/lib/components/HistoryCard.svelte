@@ -172,6 +172,8 @@
 				return `Transcribed (${d.segments} lines)`;
 			case 'flagged_lines_removed':
 				return `Removed ${d.count} line${d.count === 1 ? '' : 's'} marked “Not said” while recording`;
+			case 'live_corrections_kept':
+				return `Kept ${d.count} correction${d.count === 1 ? '' : 's'} made while recording`;
 			case 'transcribe_failed':
 				return `Transcription failed: ${d.error}`;
 			case 'summarized':
