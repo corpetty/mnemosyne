@@ -496,7 +496,7 @@ keyboard clicks and near-silence into "Yeah." etc.; not bleed (echo cancellation
 transcription/speech_gate.py (Silero from the HF cache, onnx extra) drops mic lines with fewer than
 8 speech frames around their words (34 of 34 phantoms, 0 of 40 real lines) and skips live mic
 buffers with fewer than 3 (`mic_speech_gate`). Live lines can be marked "Not said" (`live_flags`,
-dropped from the final transcript of their part) or corrected (`live_edits`, unreleased: the final
+dropped from the final transcript of their part) or corrected (`live_edits`, released as 0.35.1: the final
 transcript makes the same word changes in overlapping lines of that source where it heard the same
 words; recording computer only, not synced). dedup.similarity works on words.
 Library sync (unreleased, phase 3; design in the hashseq plan, rules in
