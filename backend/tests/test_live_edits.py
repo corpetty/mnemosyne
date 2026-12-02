@@ -108,6 +108,8 @@ class Live:
 
 
 def test_the_live_transcriber_gets_the_text_and_the_windows_hear(client, ctx, fake_pipewire):
+    # No live job: it would put its own transcriber in ctx.live, after (or before) this one.
+    ctx.settings.live_transcription = False
     sid = client.post("/api/audio/start", json={"device_ids": [1]}).json()["session_id"]
     live = Live()
     ctx.live[sid] = live
