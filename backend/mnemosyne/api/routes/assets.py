@@ -28,6 +28,7 @@ class LinkCreate(ApiModel):
     url: str
     title: str = ""
     session_id: str | None = None  # attach it to this meeting too
+    context: str = ""  # what it is for in that meeting
 
 
 class AssetUpdate(ApiModel):
@@ -36,6 +37,21 @@ class AssetUpdate(ApiModel):
 
 class AttachRequest(ApiModel):
     asset_id: str
+    context: str = ""
+
+
+class ContextUpdate(ApiModel):
+    context: str
+
+
+MAX_CONTEXT = 2000
+
+
+def _context(text: str) -> str:
+    text = text.strip()
+    if len(text) > MAX_CONTEXT:
+        raise HTTPException(status_code=400, detail=f"Up to {MAX_CONTEXT} characters of context")
+    return text
 
 
 def _changed(ctx: AppContext, session_id: str | None) -> None:
@@ -57,6 +73,7 @@ async def library(q: str = "", limit: int = 100, ctx: AppContext = Depends(get_c
 @router.post("/assets/link", response_model=Asset)
 async def add_link(request: LinkCreate, ctx: AppContext = Depends(get_ctx)):
     url = request.url.strip()
+    context = _context(request.context)
     if not url.lower().startswith(("http://", "https://")) or " " in url:
         raise HTTPException(status_code=400, detail="Give a web address (https://...)")
     _check_session(ctx, request.session_id)
@@ -66,7 +83,7 @@ async def add_link(request: LinkCreate, ctx: AppContext = Depends(get_ctx)):
             Asset(kind="link", url=url, title=request.title.strip() or link_title(url))
         )
     if request.session_id:
-        ctx.repo.attach_asset(request.session_id, asset.id)
+        ctx.repo.attach_asset(request.session_id, asset.id, context)
         _changed(ctx, request.session_id)
     return asset
 
@@ -76,9 +93,11 @@ async def add_file(
     file: UploadFile = File(...),
     title: str = Form(""),
     session_id: str | None = Form(None),
+    context: str = Form(""),
     ctx: AppContext = Depends(get_ctx),
 ):
     _check_session(ctx, session_id)
+    context = _context(context)
     name = Path(file.filename or "file").name
     with tempfile.NamedTemporaryFile(delete=False, dir=ctx.settings.data_dir) as tmp:
         size = 0
@@ -96,7 +115,7 @@ async def add_file(
     stored, text = await asyncio.to_thread(store_file, ctx, asset, Path(tmp.name))
     asset = ctx.repo.add_asset(asset, path=stored, text=text)
     if session_id:
-        ctx.repo.attach_asset(session_id, asset.id)
+        ctx.repo.attach_asset(session_id, asset.id, context)
         _changed(ctx, session_id)
     return asset
 
@@ -143,7 +162,20 @@ async def attach(session_id: str, request: AttachRequest, ctx: AppContext = Depe
     _check_session(ctx, session_id)
     if ctx.repo.get_asset(request.asset_id) is None:
         raise HTTPException(status_code=404, detail="No such resource")
-    ctx.repo.attach_asset(session_id, request.asset_id)
+    ctx.repo.attach_asset(session_id, request.asset_id, _context(request.context))
+    _changed(ctx, session_id)
+    return ctx.sessions.get_session(session_id).assets
+
+
+@router.patch("/sessions/{session_id}/assets/{asset_id}", response_model=list[Asset])
+async def set_context(
+    session_id: str, asset_id: str, request: ContextUpdate, ctx: AppContext = Depends(get_ctx)
+):
+    """What a resource is for in this meeting ("the deck we went through", "the ticket Sam
+    mentioned"): the summary is told, so it can point to the resource where it comes up."""
+    _check_session(ctx, session_id)
+    if not ctx.repo.set_asset_context(session_id, asset_id, _context(request.context)):
+        raise HTTPException(status_code=404, detail="Not attached")
     _changed(ctx, session_id)
     return ctx.sessions.get_session(session_id).assets
 

@@ -26,6 +26,7 @@ export type HistoryPart = S['HistoryPart'];
 export type HistoryEvent = S['HistoryEvent'];
 export type HistoryFile = S['HistoryFile'];
 export type Asset = S['Asset'];
+export type ResourceMention = S['ResourceMention'];
 export type ExternalNotes = S['ExternalNotes'];
 export type LibraryAsset = S['LibraryAsset'];
 export type AgendaItem = S['AgendaItem-Output'];

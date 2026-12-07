@@ -139,6 +139,15 @@ class ClientFact(ApiModel):
     at: float | None = None  # seconds: the transcript line where it was said
 
 
+class ResourceMention(ApiModel):
+    """Where a resource attached to the meeting came up (services/assets.py): the summary model
+    says so; the summary body links the resource at that point too."""
+
+    asset_id: str
+    at: float | None = None  # seconds: the transcript line where it came up
+    note: str = ""  # what was said about it, a few words
+
+
 class SummaryData(ApiModel):
     """Structured summary produced by the LLM. `summary` on the session keeps
     the markdown body for compatibility."""
@@ -163,6 +172,8 @@ class SummaryData(ApiModel):
     decision_links: dict[str, str] = Field(default_factory=dict)
     chapters: list[Chapter] = Field(default_factory=list)
     client_facts: list[ClientFact] = Field(default_factory=list)  # client style only
+    # Resources attached to the meeting that came up in it, in time order (services/assets.py).
+    resource_mentions: list[ResourceMention] = Field(default_factory=list)
     followup: str = ""  # last drafted follow-up message (email or chat)
     # Changed by hand (services/summary_edit.py); a new summary starts unedited, and the UI
     # asks before one replaces edits.
@@ -183,6 +194,9 @@ class Asset(ApiModel):
     created_at: datetime = Field(default_factory=datetime.now)
     source: str = "manual"  # "manual" | "calendar" (a link in the calendar event)
     has_text: bool = False  # text was read from the file (it goes to the summary)
+    # What it is for in this meeting, in the person's words (per meeting, not per library entry;
+    # "" in the library). The summary is told, so it can point to the resource where it fits.
+    context: str = ""
 
 
 class ExternalNotes(ApiModel):
