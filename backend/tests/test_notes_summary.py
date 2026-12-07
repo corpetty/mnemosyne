@@ -486,3 +486,28 @@ def test_the_summarize_job_writes_the_section_once(
     )
     time.sleep(0.4)
     assert seen == [True]  # the job's own writes did not schedule another
+
+
+def test_the_first_summary_replaces_the_copilot_boards_topics_too(ctx, sidecar):
+    from mnemosyne.services import copilot_board as cb
+
+    sid = meeting(ctx)
+    board = cb.apply_ops(
+        None,
+        [
+            {"op": "topic", "title": "Launch"},
+            {"op": "decision", "text": "Ship it in October"},
+            {"op": "topic", "title": "Budget"},
+            {"op": "point", "text": "Ads are over"},
+        ],
+    )
+    notes = CopilotNotes(session_id=sid, board=board, **cb.project(board))
+    asyncio.run(add_new(ctx, sid, notes))
+    ctx.repo.update_fields(sid, copilot_notes=notes)
+    assert ctx.repo.get(sid).notes == (
+        f"Mine\n## Copilot\n### Launch\n- {CHIP} Decided: Ship it in October\n"
+        f"### Budget\n- {CHIP} Ads are over\n"
+    )
+    summarized(ctx, sid)
+    assert sync(ctx, sid, create=True)
+    assert ctx.repo.get(sid).notes == "Mine\n" + SECTION

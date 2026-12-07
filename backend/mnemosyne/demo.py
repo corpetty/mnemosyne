@@ -120,6 +120,18 @@ class DemoProvider:
     async def complete(
         self, system_prompt: str, user_prompt: str, model: str, think: bool = True
     ) -> str:
+        if "organised by topic" in system_prompt:  # the live copilot board
+            return json.dumps(
+                {
+                    "ops": [
+                        {"op": "topic", "title": "The release", "at": "00:00"},
+                        {"op": "point", "text": "The team is going through the release."},
+                        {"op": "decision", "text": "Ship the migration in October"},
+                        {"op": "action", "text": "Update the docs", "owner": "SPEAKER_01"},
+                        {"op": "question", "text": "Who owns the mobile regression?"},
+                    ]
+                }
+            )
         if "Respond with ONLY a JSON object" in system_prompt:
             if '"client_facts"' in system_prompt:
                 return json.dumps({**DEMO_SUMMARY, "client_facts": DEMO_CLIENT_FACTS})

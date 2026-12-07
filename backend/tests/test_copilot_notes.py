@@ -124,6 +124,7 @@ async def test_runner_adds_each_point_once(ctx, fake_provider, sidecar, monkeypa
     monkeypatch.setattr(copilot, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
     sid = ctx.repo.save(Session(name="live", notes="Mine\n")).id
     ctx.settings.default_provider = "fake"
+    ctx.settings.copilot_board = False  # the flat notes
     first = {
         "summary": ["We talked about the migration"],
         "decisions": ["Ship the migration in October"],
@@ -169,6 +170,7 @@ async def test_runner_adds_each_point_once(ctx, fake_provider, sidecar, monkeypa
         "text": "Update the docs",
         "owner": "Ana",
         "n": 2,
+        "thread": "",
     }
     assert [e["detail"] for e in ctx.repo.events(sid) if e["kind"] == "copilot_notes_added"] == [
         {"count": 4}

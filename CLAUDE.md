@@ -825,6 +825,14 @@ when that is erased or audio retention removes it (`narration.forget_meeting`). 
 it. Never play a narration or test audio on the machine (see Gotchas). Tests: tests/voice_fakes.py (pitches as voices; WAV in place
 of ffmpeg where it is missing) and a stand-in worker in test_synthesis_engines.py.
 
+Copilot board (unreleased, docs/plans/2026-12-07-copilot-board-meeting-types-virtual-mic.md part 1): the live
+copilot keeps topics (services/copilot_board.py, `CopilotNotes.board`, setting `copilot_board`): the model answers
+with operations on the board's ids (`apply_ops`, at most 2 new topics an update), never rewrites it; the flat lists
+are its projection (`project`) so the summary hint, live to-dos and Ask read them as before. Provider `local`, the
+setting off, a recording already flat, or two unreadable replies: the flat notes. In the notes each topic is a
+`### <title>` cp line (CopilotAdded `thread`, kinds topic/answer) and later items go after their topic's last line.
+Panel: components/CopilotBoard.svelte (Now, topics, Catch me up; compact when the copilot writes the notes).
+
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 
 Frontend package manager: pnpm is pinned via `packageManager` (corepack). If `pnpm` complains

@@ -182,6 +182,9 @@ class Settings(BaseSettings):
     # model. Needs the live transcript.
     copilot: bool = True
     copilot_interval_seconds: int = 180
+    # The notes as a board of topics, updated by operations (services/copilot_board.py); off,
+    # or with the built-in model (too small for it), the flat lists as before.
+    copilot_board: bool = True
     # Each new point, decision, action item or question of the copilot is added once as a line
     # under a Copilot heading at the end of the meeting's live notes (services/copilot_notes.py).
     copilot_to_notes: bool = True
