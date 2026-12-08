@@ -84,6 +84,7 @@ async def test_runner_updates_on_enough_text_then_on_interval(ctx, fake_provider
 
     session = ctx.repo.save(Session(name="live"))
     ctx.settings.default_provider = "fake"
+    ctx.settings.copilot_board = False  # the flat notes
     ctx.settings.copilot_interval_seconds = 30
     fake_provider.reply = json.dumps({"summary": ["so far"]})
     live = FakeLive()
@@ -269,6 +270,7 @@ async def test_runner_of_a_new_recording_does_not_add_again(
         session.id, copilot_notes=CopilotNotes(session_id=session.id, added=added)
     )
     ctx.settings.default_provider = "fake"
+    ctx.settings.copilot_board = False  # the flat notes
     fake_provider.reply = json.dumps({"decisions": ["Ship in October.", "Hire a designer"]})
     live = FakeLive()
     ctx.live[session.id] = live

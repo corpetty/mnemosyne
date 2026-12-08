@@ -53,12 +53,29 @@ DEMO_COPILOT = {
 }
 
 
+# The demo copilot board (`?board=1`): two topics, one of each kind of item, an answered
+# question and a parked subject (tests-e2e/copilot-board.spec.ts depends on these strings).
+DEMO_BOARD_OPS = [
+    {"op": "topic", "title": "Waku migration", "at": "00:05"},
+    {"op": "point", "text": "The migration is code complete", "at": "00:20"},
+    {"op": "question", "text": "Is the relay ready?", "at": "00:40"},
+    {"op": "answer", "question": "q3", "text": "Yes, since Monday", "at": "01:10"},
+    {"op": "decision", "text": "Hold the beta until the docs are ready", "at": "01:30"},
+    {"op": "topic", "title": "Beta testers", "at": "02:00"},
+    {"op": "action", "text": "Send the beta invites", "owner": "Mira", "at": "02:15"},
+    {"op": "question", "text": "Who tests the Android build?", "at": "02:40"},
+    {"op": "park", "text": "Pricing for teams", "at": "03:00"},
+]
+
+
 class DemoCopilot(BaseModel):
     added: int  # lines the copilot put into the meeting's notes this time
 
 
 @router.post("/copilot/{session_id}", include_in_schema=False)
-async def run_copilot(session_id: str, ctx: AppContext = Depends(get_ctx)) -> DemoCopilot:
+async def run_copilot(
+    session_id: str, board: bool = False, ctx: AppContext = Depends(get_ctx)
+) -> DemoCopilot:
     """As if the live copilot had just run on the meeting: the canned notes go through
     `copilot_notes.add_new` and the runner's store step (services/copilot.py). What was added
     before is remembered (`CopilotNotes.added`), so a second call adds nothing."""
@@ -69,13 +86,19 @@ async def run_copilot(session_id: str, ctx: AppContext = Depends(get_ctx)) -> De
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
     previous = ctx.copilot_notes.get(session_id) or session.copilot_notes
-    fresh = CopilotNotes(
-        session_id=session_id,
-        summary=list(DEMO_COPILOT["summary"]),
-        decisions=list(DEMO_COPILOT["decisions"]),
-        action_items=[CopilotItem(**a) for a in DEMO_COPILOT["action_items"]],
-        open_questions=list(DEMO_COPILOT["open_questions"]),
-    )
+    if board:  # the copilot board (services/copilot_board.py)
+        from ...services import copilot_board as cb
+
+        canned = cb.apply_ops(None, DEMO_BOARD_OPS)
+        fresh = CopilotNotes(session_id=session_id, board=canned, **cb.project(canned))
+    else:
+        fresh = CopilotNotes(
+            session_id=session_id,
+            summary=list(DEMO_COPILOT["summary"]),
+            decisions=list(DEMO_COPILOT["decisions"]),
+            action_items=[CopilotItem(**a) for a in DEMO_COPILOT["action_items"]],
+            open_questions=list(DEMO_COPILOT["open_questions"]),
+        )
     if previous is not None:
         fresh.added = list(previous.added)
         fresh.lines = previous.lines

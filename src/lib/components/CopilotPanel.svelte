@@ -10,6 +10,7 @@
 	import type { NotesDocState } from '$lib/notes/doc.svelte.js';
 	import { acquireNotes, releaseNotes } from '$lib/stores/notes.svelte.js';
 	import AgendaCard from './AgendaCard.svelte';
+	import CopilotBoard from './CopilotBoard.svelte';
 	import type { BackendEvent, CopilotNotes } from '$lib/types/index.js';
 
 	let notes = $state<CopilotNotes | null>(null);
@@ -119,6 +120,9 @@
 			(notesDoc.status === 'live' || notesDoc.status === 'catching_up' || notesDoc.status === 'reconnecting')
 	);
 
+	// With a board the panel still shows what is discussed now and the topics (not their items).
+	const askOnly = $derived(autoAdds && !notes?.board?.threads.length);
+
 	async function addToNotes(item: CopilotItem, key: string) {
 		const id = sessionId;
 		const st = notesDoc;
@@ -156,9 +160,9 @@
 	{/snippet}
 
 {#if recordingHere || notes}
-	<section class="rounded-lg border border-purple-900/60 bg-purple-950/20 p-3 space-y-3" aria-label={autoAdds ? 'Ask' : 'Copilot'}>
+	<section class="rounded-lg border border-purple-900/60 bg-purple-950/20 p-3 space-y-3" aria-label={askOnly ? 'Ask' : 'Copilot'}>
 		<header class="flex items-center gap-2 text-xs">
-			<span class="font-semibold text-purple-200 uppercase tracking-wide">{autoAdds ? 'Ask' : 'Copilot'}</span>
+			<span class="font-semibold text-purple-200 uppercase tracking-wide">{askOnly ? 'Ask' : 'Copilot'}</span>
 			<span class="text-purple-300/60">
 				{#if autoAdds}the copilot writes into the notes{#if notes && !waiting}{' · '}{clock(notes.updated_at)}{/if}{:else if !waiting && notes}updated {clock(notes.updated_at)} · {notes.lines} lines{:else}running notes appear after the first minutes of talk{/if}
 			</span>
@@ -167,7 +171,9 @@
 		{#if recordingHere}
 			<AgendaCard covered={notes?.agenda_covered ?? []} compact />
 		{/if}
-		{#if !empty && notes && !autoAdds}
+		{#if notes?.board && notes.board.threads.length}
+			<CopilotBoard board={notes.board} compact={autoAdds} {canAdd} {added} onAdd={addToNotes} />
+		{:else if !empty && notes && !autoAdds}
 			<div class="grid gap-3 sm:grid-cols-2 text-sm">
 				{#if notes.summary.length}
 					<div class="sm:col-span-2">

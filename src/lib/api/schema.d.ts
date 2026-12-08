@@ -5169,6 +5169,56 @@ export interface components {
             /** Rid */
             rid: string;
         };
+        /**
+         * BoardItem
+         * @description A point, decision, action item, question or parked subject of the copilot board
+         *     (services/copilot_board.py).
+         */
+        BoardItem: {
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /** Answered At */
+            answered_at: number | null;
+            /** At */
+            at: number | null;
+            /** Id */
+            id: string;
+            /** Owner */
+            owner: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * BoardThread
+         * @description One topic of the meeting, in time order.
+         */
+        BoardThread: {
+            /** Actions */
+            actions: components["schemas"]["BoardItem"][];
+            /** Agenda */
+            agenda: number[];
+            /** Decisions */
+            decisions: components["schemas"]["BoardItem"][];
+            /** Id */
+            id: string;
+            /** Points */
+            points: components["schemas"]["BoardItem"][];
+            /** Questions */
+            questions: components["schemas"]["BoardItem"][];
+            /** Started At */
+            started_at: number | null;
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "active" | "done";
+            /** Title */
+            title: string;
+        };
         /** Body_add_file_api_assets_file_post */
         Body_add_file_api_assets_file_post: {
             /**
@@ -5937,18 +5987,41 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "summary" | "decision" | "action" | "question";
+            kind: "summary" | "decision" | "action" | "question" | "topic" | "answer";
             /** N */
             n: number;
             /** Owner */
             owner: string | null;
             /** Text */
             text: string;
+            /**
+             * Thread
+             * @default
+             */
+            thread: string;
         };
         /** CopilotAskRequest */
         CopilotAskRequest: {
             /** Question */
             question: string;
+        };
+        /**
+         * CopilotBoard
+         * @description The live copilot's notes as topics (services/copilot_board.py): what is discussed now,
+         *     the topics so far with their items, and the subjects set aside.
+         */
+        CopilotBoard: {
+            /**
+             * Next Id
+             * @default 1
+             */
+            next_id: number;
+            /** Now */
+            now: string | null;
+            /** Parked */
+            parked: components["schemas"]["BoardItem"][];
+            /** Threads */
+            threads: components["schemas"]["BoardThread"][];
         };
         /** CopilotItem */
         CopilotItem: {
@@ -5968,6 +6041,7 @@ export interface components {
             added: components["schemas"]["CopilotAdded"][];
             /** Agenda Covered */
             agenda_covered: number[];
+            board: components["schemas"]["CopilotBoard"] | null;
             /** Decisions */
             decisions: string[];
             /**
@@ -8930,6 +9004,8 @@ export interface components {
             consent_script?: string | null;
             /** Copilot */
             copilot?: boolean | null;
+            /** Copilot Board */
+            copilot_board?: boolean | null;
             /** Copilot Interval Seconds */
             copilot_interval_seconds?: number | null;
             /** Copilot To Notes */
@@ -9243,6 +9319,8 @@ export interface components {
             consent_script: string;
             /** Copilot */
             copilot: boolean;
+            /** Copilot Board */
+            copilot_board: boolean;
             /** Copilot Interval Seconds */
             copilot_interval_seconds: number;
             /** Copilot To Notes */
