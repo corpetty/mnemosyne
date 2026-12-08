@@ -17,6 +17,7 @@
 	import { playerState } from '$lib/stores/player.svelte.js';
 	import Markdown from './Markdown.svelte';
 	import { openResource, RESOURCE_ANCHOR, resourceForAnchor } from '$lib/app/resources.js';
+	import { sectionEmpty, sectionMarkdown } from '$lib/app/meetingTypes.js';
 	import ExternalNotesCard from './ExternalNotesCard.svelte';
 	import SummaryEditor from './SummaryEditor.svelte';
 	import SummaryVersions from './SummaryVersions.svelte';
@@ -430,6 +431,7 @@
 				text +=
 					'\n\n## Client Facts' +
 					factGroups.map((g) => `\n\n### ${g.heading}\n` + g.facts.map((f) => `- ${f.text}`).join('\n')).join('');
+			for (const sec of d.sections ?? []) if (!sectionEmpty(sec)) text += `\n\n## ${sec.title}\n${sectionMarkdown(sec)}`;
 		}
 		await copyText(text, 'Summary copied');
 	}
@@ -771,6 +773,42 @@
 							</ul>
 						</section>
 					{/if}
+					{#each (data.sections ?? []).filter((x) => !sectionEmpty(x)) as sec (sec.id)}
+						<!-- The meeting type's sections (backend services/meeting_types.py). -->
+						<section class="bg-gray-900 border border-gray-700 rounded-lg p-3 md:col-span-2" aria-label={sec.title}>
+							<h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2" title="From the meeting type; made again, not merged, when the summary is">{sec.title}</h4>
+							{#if sec.kind === 'text'}
+								<div class="text-sm text-gray-200"><Markdown text={sec.text} /></div>
+							{:else if sec.kind === 'per_person'}
+								<div class="grid gap-3 sm:grid-cols-2">
+									{#each sec.entries as e, n (n)}
+										<div>
+											<h5 class="text-[11px] text-gray-500 mb-1">{e.label || 'Everyone'}</h5>
+											<ul class="space-y-1 text-sm text-gray-200 list-disc list-inside">
+												{#each e.items as item}<li>{item}</li>{/each}
+											</ul>
+										</div>
+									{/each}
+								</div>
+							{:else if sec.kind === 'scorecard'}
+								<table class="w-full text-sm text-gray-200">
+									<tbody>
+										{#each sec.entries as e, n (n)}
+											<tr class="border-t border-gray-800 first:border-0">
+												<td class="py-1 pr-3 text-gray-400">{e.label}</td>
+												<td class="py-1 pr-3 font-medium whitespace-nowrap">{e.score}</td>
+												<td class="py-1 text-gray-300">{e.text}</td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							{:else}
+								<ul class="space-y-1 text-sm text-gray-200 list-disc list-inside">
+									{#each sec.entries as e, n (n)}<li>{e.text}</li>{/each}
+								</ul>
+							{/if}
+						</section>
+					{/each}
 					{#if factGroups.length}
 						<section class="bg-gray-900 border border-gray-700 rounded-lg p-3 md:col-span-2" aria-label="Client facts">
 							<h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Client facts</h4>
@@ -791,7 +829,7 @@
 			{#if data}
 				<!-- Under the summary it describes, not under the comments. -->
 				<p class="text-[11px] text-gray-600">
-					{data.style} summary{#if data.provider} · {providerLabel(data.provider)}/{data.model}{/if}{#if data.edited_at} · edited {new Date(data.edited_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}{#if data.edited_by} by {data.edited_by}{/if}{/if}
+					{data.style} summary{#if data.provider} · {providerLabel(data.provider)}/{data.model}{/if}{#if data.edited_at} · edited {new Date(data.edited_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}{#if data.edited_by} by {data.edited_by}{/if}{/if}{#if (data.sections ?? []).some((x) => !sectionEmpty(x))} · the type's sections are made again, not merged, when you re-summarize{/if}
 				</p>
 			{/if}
 			<SummaryComments ongoto={goToBlock} bind:filter={commentsFilter} />

@@ -109,6 +109,32 @@ DEMO_CLIENT_FACTS = [
 ]
 
 
+# One canned value per kind of summary section (summarization/prompts.py SECTION_SHAPES).
+DEMO_SECTION_VALUES = {
+    "list": ["The Waku migration is code complete", "Docs need an update before the release"],
+    "per_person": [
+        {"person": "Alice", "items": ["Finished the migration", "Will update the docs"]},
+        {"person": "Bob", "items": ["Looking at the mobile regression"]},
+    ],
+    "scorecard": [{"criterion": "Readiness", "score": "4/5", "note": "Only the docs are left"}],
+    "text": "- The migration ships in October\n- The docs are still open",
+}
+
+
+def demo_sections(system_prompt: str) -> dict:
+    """The sections a summary prompt asks for, each with its kind's canned value."""
+    import re
+
+    from .summarization.prompts import SECTION_SHAPES
+
+    shapes = {shape: kind for kind, shape in SECTION_SHAPES.items()}
+    out = {}
+    for key, shape in re.findall(r'^  "([a-z0-9_]+)": (.+?),?  // ', system_prompt, re.M):
+        if (kind := shapes.get(shape)) is not None:
+            out[key] = DEMO_SECTION_VALUES[kind]
+    return out
+
+
 class DemoProvider:
     """Answers each prompt type the app sends with a fixed, well-formed reply."""
 
@@ -120,6 +146,11 @@ class DemoProvider:
     async def complete(
         self, system_prompt: str, user_prompt: str, model: str, think: bool = True
     ) -> str:
+        if "Which meeting type is this conversation?" in system_prompt:
+            # The first type listed (services/type_suggest.py).
+            first = next((ln[2:] for ln in user_prompt.splitlines() if ln.startswith("- ")), "")
+            name = first.split(":", 1)[0].strip()
+            return json.dumps({"type": name or "none", "reason": "Status updates from each person"})
         if "organised by topic" in system_prompt:  # the live copilot board
             return json.dumps(
                 {
@@ -133,9 +164,12 @@ class DemoProvider:
                 }
             )
         if "Respond with ONLY a JSON object" in system_prompt:
+            reply = dict(DEMO_SUMMARY)
             if '"client_facts"' in system_prompt:
-                return json.dumps({**DEMO_SUMMARY, "client_facts": DEMO_CLIENT_FACTS})
-            return json.dumps(DEMO_SUMMARY)
+                reply["client_facts"] = DEMO_CLIENT_FACTS
+            if sections := demo_sections(system_prompt):  # a meeting type's (meeting_types.py)
+                reply["sections"] = sections
+            return json.dumps(reply)
         if "numbered excerpts" in system_prompt:
             return "The migration ships in October [1]."
         if "running notes for a meeting that is still in progress" in system_prompt:

@@ -110,6 +110,18 @@ class BoardItem(ApiModel):
     owner: str | None = None  # an action item's
     answer: str = ""  # a question's, once answered
     answered_at: float | None = None
+    section: str = ""  # a point's board section, one of its meeting type's `board_sections`
+
+
+class WatchItem(ApiModel):
+    """Something the meeting's type asks the copilot to watch for (`MeetingType.watch_for`),
+    and whether and when it came up."""
+
+    id: str  # w1, w2...
+    text: str  # what to watch for, as the type names it
+    seen_at: float | None = None  # seconds: when it first came up; None = not yet
+    note: str = ""  # what was said about it then
+    thread: str | None = None  # the topic it came up in
 
 
 class BoardThread(ApiModel):
@@ -133,6 +145,7 @@ class CopilotBoard(ApiModel):
     now: str | None = None  # the thread being discussed
     threads: list[BoardThread] = Field(default_factory=list)
     parked: list[BoardItem] = Field(default_factory=list)
+    watch: list[WatchItem] = Field(default_factory=list)  # from the meeting type's watch_for
     next_id: int = 1  # the next item or thread number
 
 
@@ -189,6 +202,32 @@ class ResourceMention(ApiModel):
     note: str = ""  # what was said about it, a few words
 
 
+SectionKind = Literal["list", "per_person", "scorecard", "text"]
+
+
+class SectionEntry(ApiModel):
+    """One entry of a summary section: a list item (`text`), a person and their points
+    (`label`, `items`), or a scorecard row (`label` = the criterion, `score`, `text` = a note)."""
+
+    label: str = ""
+    text: str = ""
+    score: str = ""
+    items: list[str] = Field(default_factory=list)
+
+
+class SummarySection(ApiModel):
+    """A part of the summary its meeting type asked for (MeetingType.sections), or "Since last
+    time" (series memory, id `since_last`). Replaced, not merged, when the summary is made
+    again. `id` is the type's section key (named `id`: a shared meeting carries no field with
+    "key" in its name, test_shared_meeting.py)."""
+
+    id: str
+    title: str
+    kind: SectionKind = "list"
+    text: str = ""  # a text section's markdown
+    entries: list[SectionEntry] = Field(default_factory=list)
+
+
 class SummaryData(ApiModel):
     """Structured summary produced by the LLM. `summary` on the session keeps
     the markdown body for compatibility."""
@@ -216,6 +255,9 @@ class SummaryData(ApiModel):
     # Resources attached to the meeting that came up in it, in time order (services/assets.py).
     resource_mentions: list[ResourceMention] = Field(default_factory=list)
     followup: str = ""  # last drafted follow-up message (email or chat)
+    # The meeting type's sections (services/meeting_types.py); [] for most meetings, so the
+    # records digest (exclude_defaults) of a meeting without any stays the same.
+    sections: list[SummarySection] = Field(default_factory=list)
     # Changed by hand (services/summary_edit.py); a new summary starts unedited, and the UI
     # asks before one replaces edits.
     edited_at: datetime | None = None
@@ -298,6 +340,9 @@ class Session(ApiModel):
     external_notes: list[ExternalNotes] = Field(default_factory=list)  # other assistants' notes
     # Its kind (settings.meeting_types, by name); "" = none yet, "none" = chosen none.
     meeting_type: str = ""
+    # The calendar series it was recorded during (the event uid without its "@start"); "" = none.
+    # Recognizes meeting types and finds the previous meeting of the series.
+    series: str = ""
     # On a team server, the person whose meeting it is (services/users.py); "" = nobody's.
     owner_id: str = ""
     # Why the meeting is on legal hold ("" = not held): it and its audio cannot be deleted.

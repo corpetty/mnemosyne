@@ -88,8 +88,21 @@ async def run_copilot(
     previous = ctx.copilot_notes.get(session_id) or session.copilot_notes
     if board:  # the copilot board (services/copilot_board.py)
         from ...services import copilot_board as cb
+        from ...services.meeting_types import session_type
 
         canned = cb.apply_ops(None, DEMO_BOARD_OPS)
+        kind = session_type(ctx.settings, session)
+        if kind is not None:  # its board sections and watch-for (the first of each is used)
+            canned = cb.seed_watch(canned, kind.watch_for) or canned
+            typed: list[dict] = []
+            if kind.board_sections:
+                section = kind.board_sections[0]
+                typed.append({"op": "point", "topic": "t1", "text": "Docs are not ready",
+                              "section": section, "at": "01:20"})  # fmt: skip
+            if canned.watch:
+                typed.append({"op": "seen", "watch": canned.watch[0].id, "topic": "t1",
+                              "text": "The beta waits for the docs", "at": "01:30"})  # fmt: skip
+            canned = cb.apply_ops(canned, typed, sections=kind.board_sections)
         fresh = CopilotNotes(session_id=session_id, board=canned, **cb.project(canned))
     else:
         fresh = CopilotNotes(

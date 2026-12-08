@@ -1,8 +1,10 @@
 <script lang="ts">
 	// The live copilot's notes as topics (backend services/copilot_board.py): what is discussed
 	// now, the topics in time order with their points, and decisions, to-dos, open questions and
-	// parked subjects gathered across topics. `compact` (the copilot writes into the notes, which
-	// then hold every item): only Now, the topic timeline and Catch me up.
+	// parked subjects gathered across topics. The meeting type's board sections group a topic's
+	// points, and its watch-for subjects show as chips that light up once they came up.
+	// `compact` (the copilot writes into the notes, which then hold every item): only Now, the
+	// watch-for chips, the topic timeline and Catch me up.
 	import type { CopilotItem } from '$lib/notes/copilotLines.js';
 	import type { BoardItem, BoardThread, CopilotBoard } from '$lib/types/index.js';
 
@@ -33,6 +35,20 @@
 	const decisions = $derived(board.threads.flatMap((t) => t.decisions.map((x) => ({ x, t }))));
 	const actions = $derived(board.threads.flatMap((t) => t.actions.map((x) => ({ x, t }))));
 	const open = $derived(board.threads.flatMap((t) => t.questions.filter((q) => !q.answer).map((x) => ({ x, t }))));
+	const watch = $derived(board.watch ?? []); // older backends send none
+
+	// A topic's points grouped by section, in the order the sections first appear ('' = none).
+	function groups(t: BoardThread): { section: string; points: BoardItem[] }[] {
+		const out: { section: string; points: BoardItem[] }[] = [];
+		for (const p of t.points) {
+			const section = p.section ?? '';
+			let g = out.find((x) => x.section === section);
+			if (!g) out.push((g = { section, points: [] }));
+			g.points.push(p);
+		}
+		return out;
+	}
+	const pointText = (p: BoardItem) => (p.section ? `${p.section}: ${p.text}` : p.text);
 
 	// Topics the person opened or closed; the current one is open unless they closed it.
 	let toggled = $state<Record<string, boolean>>({});
@@ -44,6 +60,7 @@
 		return [
 			...b.threads.flatMap((t) => [t.id, ...t.points, ...t.decisions, ...t.actions, ...t.questions].map((x) => (typeof x === 'string' ? x : x.id))),
 			...b.parked.map((k) => k.id),
+			...(b.watch ?? []).filter((w) => w.seen_at != null).map((w) => `${w.id}:seen`),
 			...b.threads.flatMap((t) => t.questions.filter((q) => q.answer).map((q) => `${q.id}:answer`))
 		];
 	}
@@ -60,7 +77,7 @@
 			const add = (label: string, items: BoardItem[]) => {
 				for (const x of items) if (!s.has(x.id)) out.push({ label, text: x.owner ? `${x.text} · ${x.owner}` : x.text, at: x.at, topic: t.title });
 			};
-			add('', t.points);
+			for (const p of t.points) if (!s.has(p.id)) out.push({ label: p.section ?? '', text: p.text, at: p.at, topic: t.title });
 			add('Decided', t.decisions);
 			add('To do', t.actions);
 			add('Question', t.questions);
@@ -68,6 +85,9 @@
 				if (q.answer && !s.has(`${q.id}:answer`)) out.push({ label: 'Answered', text: `${q.text} ${q.answer}`, at: q.answered_at, topic: t.title });
 		}
 		for (const k of board.parked) if (!s.has(k.id)) out.push({ label: 'Parked', text: k.text, at: k.at, topic: '' });
+		for (const w of watch)
+			if (w.seen_at != null && !s.has(`${w.id}:seen`))
+				out.push({ label: 'Came up', text: w.note ? `${w.text}: ${w.note}` : w.text, at: w.seen_at, topic: board.threads.find((t) => t.id === w.thread)?.title ?? '' });
 		return out;
 	});
 	let catching = $state(false);
@@ -109,6 +129,19 @@
 		{/if}
 	</div>
 
+	{#if watch.length}
+		<div class="flex flex-wrap items-center gap-1.5" aria-label="Watch for">
+			<span class="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Watch for</span>
+			{#each watch as w (w.id)}
+				{#if w.seen_at != null}
+					<span class="rounded-full border border-green-800 bg-green-950/40 px-2 py-0.5 text-xs text-green-300" title={w.note || undefined}>✓ {w.text} <span class="font-mono text-[11px] text-green-500/80">{mmss(w.seen_at)}</span></span>
+				{:else}
+					<span class="rounded-full border border-gray-700 px-2 py-0.5 text-xs text-gray-400" title="Not yet">{w.text}</span>
+				{/if}
+			{/each}
+		</div>
+	{/if}
+
 	{#if catching && fresh.length}
 		<div class="rounded border border-purple-900/60 bg-gray-900/60 p-2 space-y-1" aria-label="New since you looked">
 			<ul class="space-y-0.5 text-gray-200">
@@ -143,9 +176,15 @@
 				</button>
 				{#if !compact && isOpen(t)}
 					<ul class="space-y-0.5 px-2 pb-2 pl-6 text-gray-200">
-						{#each t.points as p (p.id)}<li class="group list-disc">{p.text}{@render time(p.at)}{@render addButton({ kind: 'summary', text: p.text }, p.id)}</li>{/each}
+						{#each groups(t).filter((g) => !g.section) as g (g.section)}
+							{#each g.points as p (p.id)}<li class="group list-disc">{p.text}{@render time(p.at)}{@render addButton({ kind: 'summary', text: p.text }, p.id)}</li>{/each}
+						{/each}
 						{#each t.questions.filter((q) => q.answer) as q (q.id)}
 							<li class="text-gray-300">✓ {q.text} <span class="text-gray-400">{q.answer}</span>{@render time(q.answered_at)}</li>
+						{/each}
+						{#each groups(t).filter((g) => g.section) as g (g.section)}
+							<li class="list-none pt-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{g.section}</li>
+							{#each g.points as p (p.id)}<li class="group list-disc">{p.text}{@render time(p.at)}{@render addButton({ kind: 'summary', text: pointText(p) }, p.id)}</li>{/each}
 						{/each}
 						{#if !t.points.length && !t.questions.some((q) => q.answer)}<li class="text-xs text-gray-500">Nothing noted yet.</li>{/if}
 					</ul>

@@ -778,9 +778,12 @@ the same as one of these is never added again, so a reworded or deleted line sta
 `copilot_notes_added` (`count`).
 The copilot board (`copilot_board`, default on; not with provider `local`): the notes also carry `board`
 `{now, threads: [{id, title, started_at, status: active|done, agenda: [n], points, decisions, actions,
-questions}], parked, next_id}`, items `{id, text, at, owner?, answer?, answered_at?}` (services/copilot_board.py).
-The model answers with operations on the board's ids (topic, now, point, decision, action, question, answer,
-park, done, edit, agenda); at most two new topics an update; the flat fields above are the board's
+questions}], parked, watch, next_id}`, items `{id, text, at, owner?, answer?, answered_at?, section}`
+(services/copilot_board.py). The model answers with operations on the board's ids (topic, now, point, decision,
+action, question, answer, park, done, edit, agenda, seen); at most two new topics an update; the meeting
+type's `board_sections` are the sections a point may name (`section`, others dropped) and its `watch_for` fills
+`watch` `[{id, text, seen_at, note, thread}]`, which `seen` marks the first time a subject comes up (in the
+notes under `### Watch for` once seen; the summary hint names those that never came up); the flat fields above are the board's
 projection (one summary bullet per topic, open questions = the unanswered ones). Two unreadable replies in a
 row fall back to the flat notes for the rest of the recording, and a recording whose notes are flat stays
 flat. In the notes each topic is a `### <title>` line with its items after it (`added` entries carry
@@ -1009,6 +1012,38 @@ unless one was chosen; `{name}` chooses one (`"none"` for none). The type sets t
 and adds its instructions, chooses the Obsidian folder, makes the meeting local-only, and
 `auto_record` makes the UI record such a calendar meeting when it starts.
 `GET /api/settings` lists every type a meeting can have in `meeting_type_names`.
+
+### Meeting type playbooks
+Design: docs/plans/2026-12-07-meeting-type-playbooks.md. A type also has (all optional):
+`match_people` (comma-separated names, emails, `@domain`s of attendees), `match_series` (calendar
+series ids), `match_organizations` (comma-separated organization names), `agenda_template` (one
+point per line), `carry_open_items` (default true), `resources` (`[{asset_id, context}]`),
+`sections` (`[{key, title, kind: list|per_person|scorecard|text, prompt}]`), `followup_style`,
+`series_memory` (default true), `watch_for` and `board_sections` (for the live copilot board, see
+the copilot section), `preset`. Recognition order: series, people, organization, title words.
+`Session.series` is the calendar series the meeting was recorded during (the event uid without
+`@<start>`, set at recording start; not synced). When a meeting gets a type (recognized or
+chosen) and has no agenda, the template's points and the previous series meeting's open action
+items (`Open: <text> (<owner>)`, 12 points at most) become its agenda, and the type's resources are
+attached. The summary asks for the sections as the JSON key `sections` and stores them in
+`summary_data.sections` (`[{key, title, kind, text, entries: [{label, text, score, items}]}]`, in the
+type's order; replaced, not merged, by a new summary). With `series_memory` and an earlier summarized
+meeting of the series, the summary gets its decisions, open items and questions, and a text section
+`since_last` ("Since last time"). `followup_style` is added to the follow-up draft's prompt.
+
+`GET /api/meeting-types/presets` → `[MeetingType]`: 1:1, Standup, Customer call, Interview, Retro,
+Planning, Lecture, to copy into `meeting_types`.
+
+`POST /api/sessions/{id}/meeting-type/series {name}` → session: the meeting's series joins that
+type's `match_series` (and leaves any other type's), and the meeting gets the type (owner/admin; 409
+when the meeting has no series, 400 for an unknown type).
+
+`GET /api/sessions/{id}/type-suggestion` → `{session_id, name, reason, at}` or null;
+`POST .../type-suggestion/dismiss`. While a meeting without a type is recorded with live
+transcription (`meeting_type_suggest`, default on), a `type_suggest` job asks the default model
+once, without thinking, after 3 minutes and 400 characters of live transcript, which type it is.
+A hit is published as `{type: "meeting_type_suggestion", session_id, name, reason, at}`; nothing
+is set until the user chooses. Not for a local-only meeting when the default model is a cloud one.
 
 ### Glossary from corrections: `POST /api/glossary/suggest` · `POST /api/glossary/corrections`
 `suggest {before, after}` → `[{heard, correct}]`: short phrases a transcript edit replaced with one

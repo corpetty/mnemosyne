@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
 
-from ..models.session import ActionItem, ClientFact, NotesItem, SummaryData
+from ..models.session import ActionItem, ClientFact, NotesItem, SummaryData, SummarySection
 from ..services.notes_chips import obsidian_notes, task_line_parts
 from ..services.tasks import _norm
 from .links import link_known_notes, link_topic
@@ -85,6 +85,36 @@ def _client_facts(facts: list[ClientFact]) -> list[str]:
             at = f" ({int(f.at // 60):02d}:{int(f.at % 60):02d})" if f.at is not None else ""
             lines.append(f"- {f.text}{at}")
     return lines
+
+
+# Headings the vault read-back takes for the summary's own parts (export/note_parse.py): a
+# section with such a title gets another heading so its lines never flow back as those.
+_TAKEN_HEADINGS = {"summary", "decisions", "action items", "open questions", "others", "agenda"}
+
+
+def _section_heading(title: str) -> str:
+    return f"{title} (section)" if title.strip().lower() in _TAKEN_HEADINGS else title
+
+
+def _section_lines(sec: SummarySection) -> list[str]:
+    """A summary section as markdown lines ([] when it is empty)."""
+    if sec.kind == "text":
+        return [sec.text.strip()] if sec.text.strip() else []
+    if sec.kind == "per_person":
+        lines: list[str] = []
+        for e in sec.entries:
+            lines.append(f"### {e.label or 'Everyone'}\n")
+            lines.extend(f"- {i}" for i in e.items)
+            lines.append("")
+        return lines[:-1]
+    if sec.kind == "scorecard":
+        if not sec.entries:
+            return []
+        rows = ["| Criterion | Score | Note |", "| --- | --- | --- |"]
+        cell = lambda v: v.replace("|", "\\|")  # noqa: E731
+        rows += [f"| {cell(e.label)} | {cell(e.score)} | {cell(e.text)} |" for e in sec.entries]
+        return rows
+    return [f"- {e.text}" for e in sec.entries]
 
 
 def render_meeting_note(
@@ -248,6 +278,12 @@ def render_meeting_note(
             sections.append("## Client Facts\n")
             sections.extend(_client_facts(summary_data.client_facts))
             sections.append("")
+        for sec in summary_data.sections:  # the meeting type's (services/meeting_types.py)
+            body = _section_lines(sec)
+            if body:
+                sections.append(f"## {_section_heading(sec.title)}\n")
+                sections.extend(body)
+                sections.append("")
         if summary_data.chapters:
             sections.append("## Chapters\n")
             link = linker()

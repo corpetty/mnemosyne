@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from ..models.session import Session
+from ..models.session import Session, SummarySection
 
 FollowupStyle = Literal["email", "chat"]
 
@@ -50,6 +50,10 @@ def prompt_for(session: Session) -> str:
             )
         if d.open_questions:
             parts.append("Open questions:\n" + "\n".join(f"- {x}" for x in d.open_questions))
+        for sec in d.sections:  # the meeting type's (services/meeting_types.py)
+            body = section_text(sec)
+            if body:
+                parts.append(f"{sec.title}:\n{body}")
     return "\n\n".join(parts)
 
 
@@ -57,3 +61,18 @@ def clean(text: str) -> str:
     """Drop code fences and surrounding blank lines some models add."""
     lines = [ln for ln in text.strip().splitlines() if not ln.strip().startswith("```")]
     return "\n".join(lines).strip()
+
+
+def section_text(sec: SummarySection) -> str:
+    """A summary section as plain text lines ("" when empty)."""
+    if sec.kind == "text":
+        return sec.text.strip()
+    lines = []
+    for e in sec.entries:
+        if sec.kind == "per_person":
+            lines.append(f"- {e.label}: " + "; ".join(e.items))
+        elif sec.kind == "scorecard":
+            lines.append(f"- {e.label}: {e.score}" + (f" ({e.text})" if e.text else ""))
+        else:
+            lines.append(f"- {e.text}")
+    return "\n".join(lines)

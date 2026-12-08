@@ -1400,6 +1400,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/meeting-types/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Presets
+         * @description Starter types to copy into Settings → Meeting types (never applied directly).
+         */
+        get: operations["list_presets_api_meeting_types_presets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/models": {
         parameters: {
             query?: never;
@@ -2835,6 +2855,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sessions/{session_id}/meeting-type/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use For Series
+         * @description Every meeting of this meeting's calendar series gets the type (MeetingType.match_series),
+         *     this one included. A series belongs to one type: it leaves any other.
+         */
+        post: operations["use_for_series_api_sessions__session_id__meeting_type_series_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/notes": {
         parameters: {
             query?: never;
@@ -3471,6 +3512,43 @@ export interface paths {
          * @description Queue a transcription job for the session's recorded audio.
          */
         post: operations["transcribe_api_sessions__session_id__transcribe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/type-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Suggestion
+         * @description The type suggested during the meeting's recording, while it has none ("" type).
+         */
+        get: operations["get_suggestion_api_sessions__session_id__type_suggestion_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/type-suggestion/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Suggestion */
+        post: operations["dismiss_suggestion_api_sessions__session_id__type_suggestion_dismiss_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5198,6 +5276,11 @@ export interface components {
             id: string;
             /** Owner */
             owner: string | null;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
             /** Text */
             text: string;
         };
@@ -6042,6 +6125,8 @@ export interface components {
             parked: components["schemas"]["BoardItem"][];
             /** Threads */
             threads: components["schemas"]["BoardThread"][];
+            /** Watch */
+            watch: components["schemas"]["WatchItem"][];
         };
         /** CopilotItem */
         CopilotItem: {
@@ -7148,14 +7233,33 @@ export interface components {
         };
         /**
          * MeetingType
-         * @description Settings for a kind of meeting, chosen by its title (services/meeting_types.py).
+         * @description A kind of meeting and its playbook (services/meeting_types.py, docs/plans/
+         *     2026-12-07-meeting-type-playbooks.md): how it is recognized, what it prepares and what its
+         *     summary holds. Every field but the name is optional.
          */
         MeetingType: {
+            /**
+             * Agenda Template
+             * @default
+             */
+            agenda_template: string;
             /**
              * Auto Record
              * @default false
              */
             auto_record: boolean;
+            /** Board Sections */
+            board_sections?: string[];
+            /**
+             * Carry Open Items
+             * @default true
+             */
+            carry_open_items: boolean;
+            /**
+             * Followup Style
+             * @default
+             */
+            followup_style: string;
             /**
              * Instructions
              * @default
@@ -7171,6 +7275,18 @@ export interface components {
              * @default
              */
             match: string;
+            /**
+             * Match Organizations
+             * @default
+             */
+            match_organizations: string;
+            /**
+             * Match People
+             * @default
+             */
+            match_people: string;
+            /** Match Series */
+            match_series?: string[];
             /** Name */
             name: string;
             /**
@@ -7179,10 +7295,26 @@ export interface components {
              */
             obsidian_folder: string;
             /**
+             * Preset
+             * @default
+             */
+            preset: string;
+            /** Resources */
+            resources?: components["schemas"]["TypeResource"][];
+            /** Sections */
+            sections?: components["schemas"]["TypeSection"][];
+            /**
+             * Series Memory
+             * @default true
+             */
+            series_memory: boolean;
+            /**
              * Summary Style
              * @default
              */
             summary_style: string;
+            /** Watch For */
+            watch_for?: string[];
         };
         /** MeetingTypeChoice */
         MeetingTypeChoice: {
@@ -8693,6 +8825,30 @@ export interface components {
             /** Session Snippet */
             session_snippet: string | null;
         };
+        /**
+         * SectionEntry
+         * @description One entry of a summary section: a list item (`text`), a person and their points
+         *     (`label`, `items`), or a scorecard row (`label` = the criterion, `score`, `text` = a note).
+         */
+        SectionEntry: {
+            /** Items */
+            items: string[];
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Score
+             * @default
+             */
+            score: string;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
         /** SegmentHit */
         SegmentHit: {
             /** Idx */
@@ -8756,6 +8912,11 @@ export interface components {
             message: string;
             /** Ok */
             ok: boolean;
+        };
+        /** SeriesChoice */
+        SeriesChoice: {
+            /** Name */
+            name: string;
         };
         /** Session */
         Session: {
@@ -8822,6 +8983,11 @@ export interface components {
             participants: string[];
             /** Recordings */
             recordings: components["schemas"]["Recording"][];
+            /**
+             * Series
+             * @default
+             */
+            series: string;
             /**
              * Shared From
              * @default
@@ -9155,6 +9321,8 @@ export interface components {
             matrix_room_id?: string | null;
             /** Max Speakers */
             max_speakers?: number | null;
+            /** Meeting Type Suggest */
+            meeting_type_suggest?: boolean | null;
             /** Meeting Types */
             meeting_types?: components["schemas"]["MeetingType"][] | null;
             /** Mention Keywords */
@@ -9479,6 +9647,8 @@ export interface components {
             matrix_room_id: string;
             /** Max Speakers */
             max_speakers: number | null;
+            /** Meeting Type Suggest */
+            meeting_type_suggest: boolean;
             /** Meeting Types */
             meeting_types: components["schemas"]["MeetingType"][];
             /** Mention Keywords */
@@ -10207,6 +10377,8 @@ export interface components {
             question_ids: string[];
             /** Resource Mentions */
             resource_mentions: components["schemas"]["ResourceMention"][];
+            /** Sections */
+            sections: components["schemas"]["SummarySection"][];
             /**
              * Source Hash
              * @default
@@ -10241,6 +10413,32 @@ export interface components {
             summary: string;
             /** Topics */
             topics?: string[];
+        };
+        /**
+         * SummarySection
+         * @description A part of the summary its meeting type asked for (MeetingType.sections), or "Since last
+         *     time" (series memory, id `since_last`). Replaced, not merged, when the summary is made
+         *     again. `id` is the type's section key (named `id`: a shared meeting carries no field with
+         *     "key" in its name, test_shared_meeting.py).
+         */
+        SummarySection: {
+            /** Entries */
+            entries: components["schemas"]["SectionEntry"][];
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @default list
+             * @enum {string}
+             */
+            kind: "list" | "per_person" | "scorecard" | "text";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /** Title */
+            title: string;
         };
         /** SummaryStyle */
         SummaryStyle: {
@@ -11334,6 +11532,60 @@ export interface components {
             /** Start */
             start: number;
         };
+        /**
+         * TypeResource
+         * @description A resource (services/assets.py) a meeting type attaches, with what it is for.
+         */
+        TypeResource: {
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Context
+             * @default
+             */
+            context: string;
+        };
+        /**
+         * TypeSection
+         * @description An extra part of the summary a meeting type asks for (summarization/prompts.py).
+         */
+        TypeSection: {
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * Kind
+             * @default list
+             * @enum {string}
+             */
+            kind: "list" | "per_person" | "scorecard" | "text";
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
+            /** Title */
+            title: string;
+        };
+        /** TypeSuggestion */
+        TypeSuggestion: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Name */
+            name: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Session Id */
+            session_id: string;
+        };
         /** UserChange */
         UserChange: {
             /** Disabled */
@@ -11587,6 +11839,26 @@ export interface components {
             name?: string | null;
             /** Reference Idx */
             reference_idx?: number | null;
+        };
+        /**
+         * WatchItem
+         * @description Something the meeting's type asks the copilot to watch for (`MeetingType.watch_for`),
+         *     and whether and when it came up.
+         */
+        WatchItem: {
+            /** Id */
+            id: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Seen At */
+            seen_at: number | null;
+            /** Text */
+            text: string;
+            /** Thread */
+            thread: string | null;
         };
         /** WordSegment */
         "WordSegment-Input": {
@@ -14050,6 +14322,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_presets_api_meeting_types_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingType"][];
                 };
             };
         };
@@ -16937,6 +17229,41 @@ export interface operations {
             };
         };
     };
+    use_for_series_api_sessions__session_id__meeting_type_series_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_notes_api_sessions__session_id__notes_post: {
         parameters: {
             query?: never;
@@ -18160,6 +18487,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_suggestion_api_sessions__session_id__type_suggestion_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TypeSuggestion"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_suggestion_api_sessions__session_id__type_suggestion_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

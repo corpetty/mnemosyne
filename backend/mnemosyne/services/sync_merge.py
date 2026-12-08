@@ -47,7 +47,14 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from ..export.note_merge import MergeError, merge_many
-from ..models.session import AgendaItem, Chapter, ClientFact, NotesItem, SummaryData
+from ..models.session import (
+    AgendaItem,
+    Chapter,
+    ClientFact,
+    NotesItem,
+    SummaryData,
+    SummarySection,
+)
 from ..models.speaker import PYANNOTE_SPACE
 from ..models.sync_session import (
     SyncMedia,
@@ -700,6 +707,8 @@ def _merge_summary(m: _Merge, out: SyncSession) -> dict[str, dict[str, str]] | N
         _dump(b.client_facts), _dump(o.client_facts), _dump(t.client_facts), "client facts"
     )
     data.client_facts = [ClientFact.model_validate(f) for f in facts]
+    sections = m.whole(_dump(b.sections), _dump(o.sections), _dump(t.sections), "sections")
+    data.sections = [SummarySection.model_validate(x) for x in sections]
     o_items = {a.id: a for a in o.action_items}
     t_items = {a.id: a for a in t.action_items}
     texts_by_sec: dict[str, dict[str, str]] = {}

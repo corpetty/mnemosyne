@@ -30,6 +30,11 @@ export type ResourceMention = S['ResourceMention'];
 export type ExternalNotes = S['ExternalNotes'];
 export type LibraryAsset = S['LibraryAsset'];
 export type AgendaItem = S['AgendaItem-Output'];
+export type MeetingType = S['MeetingType'];
+export type TypeSection = S['TypeSection'];
+export type TypeResource = S['TypeResource'];
+export type SummarySection = S['SummarySection'];
+export type TypeSuggestion = S['TypeSuggestion'];
 export type GlossarySuggestion = S['GlossarySuggestion'];
 export type AddCorrectionResult = S['AddCorrectionResult'];
 export type SessionDetail = S['Session'];
@@ -145,6 +150,7 @@ export type CopilotNotes = S['CopilotNotes'];
 export type CopilotBoard = S['CopilotBoard'];
 export type BoardThread = S['BoardThread'];
 export type BoardItem = S['BoardItem'];
+export type WatchItem = S['WatchItem'];
 export type SessionUsage = S['SessionUsage'];
 export type StorageReport = S['StorageReport'];
 export type BackupStatus = S['BackupStatus'];
@@ -212,6 +218,7 @@ export type BackendEvent =
   | { type: 'mention'; session_id: string; keyword: string; speaker: string; text: string; start: number }
   | { type: 'meeting_app'; status: 'started' | 'stopped'; app: string }
   | { type: 'copilot_notes'; session_id: string; notes: CopilotNotes }
+  | ({ type: 'meeting_type_suggestion' } & TypeSuggestion) // "This looks like a 1:1" (backend services/type_suggest.py)
   | { type: 'levels'; session_id: string; levels: Record<string, Level> }
   | { type: 'bookmarks'; session_id: string } // a meeting's bookmarks changed
   | { type: 'comments'; session_id: string; mentions: string[] } // a meeting's comments changed; mentions: user ids newly @named

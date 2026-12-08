@@ -9,6 +9,8 @@ import type {
   Asset,
   LibraryAsset,
   AgendaItem,
+  MeetingType,
+  TypeSuggestion,
   Bookmark,
   LiveEdit,
   LiveFlag,
@@ -359,6 +361,25 @@ export function assetFileUrl(assetId: string): string {
 /** Choose a meeting's type (a name from settings.meeting_types, or "none"). */
 export async function setMeetingType(sessionId: string, name: string): Promise<SessionDetail> {
   return request(`/api/sessions/${sessionId}/meeting-type`, { method: 'PUT', body: JSON.stringify({ name }) });
+}
+
+/** Starter meeting types to copy into Settings (backend services/meeting_type_presets.py). */
+export async function listMeetingTypePresets(): Promise<MeetingType[]> {
+  return request('/api/meeting-types/presets');
+}
+
+/** The type suggested while the meeting was recorded, or null. */
+export async function getTypeSuggestion(sessionId: string): Promise<TypeSuggestion | null> {
+  return request(`/api/sessions/${sessionId}/type-suggestion`);
+}
+
+export async function dismissTypeSuggestion(sessionId: string): Promise<void> {
+  await request(`/api/sessions/${sessionId}/type-suggestion/dismiss`, { method: 'POST' });
+}
+
+/** Every meeting of this meeting's calendar series gets the type (this one included). */
+export async function useTypeForSeries(sessionId: string, name: string): Promise<SessionDetail> {
+  return request(`/api/sessions/${sessionId}/meeting-type/series`, { method: 'POST', body: JSON.stringify({ name }) });
 }
 
 /** A meeting's agenda, in order (the copilot marks points covered as they come up). */
