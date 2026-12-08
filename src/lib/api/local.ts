@@ -84,7 +84,7 @@ export const getLocalEchoCancel = (): Promise<EchoCancelStatus> => localRequest(
 export const setLocalEchoCancel = (
   enabled: boolean,
   mic?: string,
-  noise?: { noise_suppression?: boolean; noise_suppression_db?: number; noise_suppression_record?: boolean }
+  noise?: { noise_suppression?: boolean; noise_suppression_db?: number; noise_suppression_record?: boolean; make_default?: boolean }
 ): Promise<EchoCancelStatus> =>
   localRequest('/api/audio/echo-cancel', { method: 'POST', body: JSON.stringify({ enabled, mic, ...noise }) });
 

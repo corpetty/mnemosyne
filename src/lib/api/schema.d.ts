@@ -476,6 +476,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audio/virtual-mic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Virtual Mic State
+         * @description The virtual microphone, for the desktop shell's tray item (token-free from this machine:
+         *     auth.py LOCAL_PATHS).
+         */
+        get: operations["virtual_mic_state_api_audio_virtual_mic_get"];
+        put?: never;
+        /**
+         * Virtual Mic Set
+         * @description Turn the virtual microphone on or off with its saved choices (tray, `mnemosyne --mic`):
+         *     the echo canceller as POST /echo-cancel with only `enabled`.
+         */
+        post: operations["virtual_mic_set_api_audio_virtual_mic_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backup": {
         parameters: {
             query?: never;
@@ -6076,6 +6102,23 @@ export interface components {
             /** Session Id */
             session_id: string;
         };
+        /** DefaultMicStatus */
+        DefaultMicStatus: {
+            /** Active */
+            active: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Pending */
+            pending: boolean;
+            /** Previous */
+            previous: string | null;
+            /** Previous Description */
+            previous_description: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Supported */
+            supported: boolean;
+        };
         /** Deletion */
         Deletion: {
             /**
@@ -6208,6 +6251,8 @@ export interface components {
         EchoCancelRequest: {
             /** Enabled */
             enabled: boolean;
+            /** Make Default */
+            make_default?: boolean | null;
             /** Mic */
             mic?: string | null;
             /** Noise Suppression */
@@ -6221,8 +6266,13 @@ export interface components {
         EchoCancelResponse: {
             /** Active */
             active: boolean;
+            default_mic: components["schemas"]["DefaultMicStatus"];
             /** Enabled */
             enabled: boolean;
+            /** Listening To */
+            listening_to: string | null;
+            /** Listening To Description */
+            listening_to_description: string | null;
             /** Mic */
             mic: string | null;
             /** Mic Description */
@@ -6232,6 +6282,10 @@ export interface components {
             pending_mic: string | null;
             /** Reason */
             reason: string | null;
+            /** Source Description */
+            source_description: string | null;
+            /** Source Name */
+            source_name: string | null;
             /** Source Node Id */
             source_node_id: number | null;
             /** Supported */
@@ -9178,6 +9232,8 @@ export interface components {
             unload_models_after_minutes?: number | null;
             /** Use Our Servers */
             use_our_servers?: boolean | null;
+            /** Virtual Mic Default */
+            virtual_mic_default?: boolean | null;
             /** Vllm Url */
             vllm_url?: string | null;
             /** Web Dir */
@@ -9506,6 +9562,8 @@ export interface components {
             unload_models_after_minutes: number;
             /** Use Our Servers */
             use_our_servers: boolean;
+            /** Virtual Mic Default */
+            virtual_mic_default: boolean;
             /** Vllm Url */
             vllm_url: string;
             /** Web Dir */
@@ -11373,6 +11431,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** VirtualMicRequest */
+        VirtualMicRequest: {
+            /** On */
+            on: boolean;
+        };
+        /** VirtualMicState */
+        VirtualMicState: {
+            /** On */
+            on: boolean;
+            /** Source Description */
+            source_description: string | null;
+            /** Supported */
+            supported: boolean;
+        };
         /** Voice */
         Voice: {
             /** Clips */
@@ -12354,6 +12426,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StopRecordingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    virtual_mic_state_api_audio_virtual_mic_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VirtualMicState"];
+                };
+            };
+        };
+    };
+    virtual_mic_set_api_audio_virtual_mic_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VirtualMicRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VirtualMicState"];
                 };
             };
             /** @description Validation Error */

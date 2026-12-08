@@ -901,10 +901,16 @@ class AppContext:
     async def _start_echo(self) -> None:
         denoise = self.echo_denoise()
         try:
-            status = await self.echo.start(self.settings.echo_cancel_mic or None, denoise)
+            status = await self.echo.start(
+                self.settings.echo_cancel_mic or None,
+                denoise,
+                make_default=self.settings.virtual_mic_default,
+            )
         except ValueError as e:  # a bad saved mic: fall back to the default source
             logger.warning("%s", e)
-            status = await self.echo.start(None, denoise)
+            status = await self.echo.start(
+                None, denoise, make_default=self.settings.virtual_mic_default
+            )
         if not status.active:
             logger.warning("Echo cancellation not started: %s", status.reason)
 

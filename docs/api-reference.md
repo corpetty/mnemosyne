@@ -654,6 +654,36 @@ when the next recording starts. When the noise suppressor does not start, or its
 aborts after falling a second behind), the canceller keeps running, a plain copy of its audio is the
 visible source, and `reason` says why.
 
+The response also names the virtual source other apps pick (`source_name`, `source_description`:
+"Mnemosyne: mic (echo cancelled)" or "(clean)"; null when not running) and the real microphone the
+canceller hears (`listening_to`, `listening_to_description`: the chosen mic, else the default
+source). Settings > Recording > Virtual microphone (components/VirtualMicCard.svelte) is the UI.
+
+"Make it the default microphone" (`default_mic`, setting `virtual_mic_default`, off by default):
+
+```json
+"default_mic": { "supported": true, "enabled": true, "active": true,
+  "previous": "alsa_input.usb-RODE…", "previous_description": "RODE NT-USB", "reason": null,
+  "pending": false }
+```
+
+`POST` takes `make_default` (bool, optional, persisted). While the virtual source runs it is then
+PipeWire's default source (`wpctl set-default`); the default from before (`previous`, never our own
+source) is set back when it stops or the backend exits. A crash leaves WirePlumber's remembered
+default on our source, which it skips while the source is gone. Without a chosen `mic` the
+canceller's capture side is pinned to the default from before (it would otherwise follow the new
+default and hear itself), so turning this on with no mic chosen restarts the module; with the
+capture already pinned only the default changes, even while recording. `reason` says why it could
+not be made the default (no `wpctl`, no real default source to pin to). `supported` is false on a
+Mac, where there is no virtual source.
+
+### `GET /api/audio/virtual-mic` · `POST /api/audio/virtual-mic`
+
+The virtual microphone on or off for the desktop shell (tray item "Virtual mic", `mnemosyne --mic
+on|off|toggle`): `{supported, on, source_description}`; `POST {"on": bool}` is `POST
+/api/audio/echo-cancel` with only `enabled` (saved choices kept). In auth.py `LOCAL_PATHS`: open to
+tokenless requests from this machine. `400` on a Mac.
+
 ### `GET /api/encryption` · `POST /api/encryption/enable|disable|unlock`
 
 Encryption at rest (opt-in). `GET` → `{enabled, locked}`. `POST …/enable` (no body; `409` while
