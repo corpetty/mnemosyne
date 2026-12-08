@@ -787,7 +787,8 @@ def _project(
 ) -> SummaryData:
     """The merged summary data: blocks in `orders` with their `texts`, fields by the rules."""
     out = current.model_copy(deep=True)  # follow-up draft, edited_at / edited_by stay
-    for key in ("title", "style", "provider", "model", "source_hash"):
+    # Sections (meeting types) are not merged yet: a new summary's replace them.
+    for key in ("title", "style", "provider", "model", "source_hash", "sections"):
         setattr(out, key, getattr(new_data, key))
     cur_items = {a.id: a for a in current.action_items}
     items: list[ActionItem] = []

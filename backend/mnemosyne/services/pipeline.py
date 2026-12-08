@@ -529,6 +529,15 @@ def summarize_session(
         marked = bookmark_hint(session.bookmarks, session.transcript)
         if marked:
             instr = f"{instr}\n{marked}".strip()
+        # The meeting type's sections, and what changed since the previous meeting of its
+        # series (services/meeting_types.py).
+        from .meeting_types import SINCE_LAST_SECTION, series_memory_hint, type_sections
+
+        sections = type_sections(app.settings, session)
+        before = await asyncio.to_thread(series_memory_hint, app, session)
+        if before:
+            instr = f"{instr}\n{before}".strip()
+            sections.append(SINCE_LAST_SECTION)
         if revise.strip() and session.summary:
             instr = f"{instr}\n{revise_hint(session, revise)}".strip()
         # The model may say which open task of an earlier related meeting an item continues
@@ -554,6 +563,7 @@ def summarize_session(
                 style=sty,
                 instructions=instr,
                 on_progress=ctx.update,
+                sections=sections or None,
             )
         except Exception as e:
             ctx.emit({"type": "error", "session_id": session_id, "message": str(e)})
@@ -741,6 +751,10 @@ def draft_followup(app: AppContext, session_id: str, style: str = "email", provi
         mdl = await app.summarizer.resolve_model(prov, model or st.default_model)
         extra = glossary_instructions(parse_glossary(st.glossary))
         system = f"{SYSTEM[style]}\n{extra}".strip() if extra else SYSTEM[style]
+        from .meeting_types import followup_instructions
+
+        if kind_style := followup_instructions(st, session):  # the meeting type's
+            system = f"{system}\nFor this kind of meeting:\n{kind_style}"
         ctx.update(f"Drafting with {prov}/{mdl}")
         text = clean(await app.summarizer.complete(system, prompt_for(session), prov, mdl))
         # Re-read so a concurrent edit (e.g. ticking an item) is not overwritten.

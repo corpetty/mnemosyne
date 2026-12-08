@@ -139,6 +139,31 @@ class ClientFact(ApiModel):
     at: float | None = None  # seconds: the transcript line where it was said
 
 
+SectionKind = Literal["list", "per_person", "scorecard", "text"]
+
+
+class SectionEntry(ApiModel):
+    """One entry of a summary section: a list item (`text`), a person and their points
+    (`label`, `items`), or a scorecard row (`label` = the criterion, `score`, `text` = a note)."""
+
+    label: str = ""
+    text: str = ""
+    score: str = ""
+    items: list[str] = Field(default_factory=list)
+
+
+class SummarySection(ApiModel):
+    """A part of the summary its meeting type asked for (MeetingType.sections), or "Since last
+    time" (series memory, key `since_last`). Replaced, not merged, when the summary is made
+    again."""
+
+    key: str
+    title: str
+    kind: SectionKind = "list"
+    text: str = ""  # a text section's markdown
+    entries: list[SectionEntry] = Field(default_factory=list)
+
+
 class SummaryData(ApiModel):
     """Structured summary produced by the LLM. `summary` on the session keeps
     the markdown body for compatibility."""
@@ -164,6 +189,9 @@ class SummaryData(ApiModel):
     chapters: list[Chapter] = Field(default_factory=list)
     client_facts: list[ClientFact] = Field(default_factory=list)  # client style only
     followup: str = ""  # last drafted follow-up message (email or chat)
+    # The meeting type's sections (services/meeting_types.py); [] for most meetings, so the
+    # records digest (exclude_defaults) of a meeting without any stays the same.
+    sections: list[SummarySection] = Field(default_factory=list)
     # Changed by hand (services/summary_edit.py); a new summary starts unedited, and the UI
     # asks before one replaces edits.
     edited_at: datetime | None = None
@@ -243,6 +271,9 @@ class Session(ApiModel):
     external_notes: list[ExternalNotes] = Field(default_factory=list)  # other assistants' notes
     # Its kind (settings.meeting_types, by name); "" = none yet, "none" = chosen none.
     meeting_type: str = ""
+    # The calendar series it was recorded during (the event uid without its "@start"); "" = none.
+    # Recognizes meeting types and finds the previous meeting of the series.
+    series: str = ""
     # On a team server, the person whose meeting it is (services/users.py); "" = nobody's.
     owner_id: str = ""
     # Why the meeting is on legal hold ("" = not held): it and its audio cannot be deleted.

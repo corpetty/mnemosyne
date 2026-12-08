@@ -86,6 +86,8 @@ class AppContext:
     # Voices of another space than the live embedder's are dropped.
     live_voices: dict = field(default_factory=dict)
     copilot_notes: dict = field(default_factory=dict)  # session id -> CopilotNotes
+    # session id -> the type suggested during its recording (services/type_suggest.py)
+    type_suggestions: dict = field(default_factory=dict)
     # Live shared notes (services/shared_notes.py): the open meetings' rooms and fold locks.
     notes_hub: Any = None
     # Guest notes (services/guest_notes.py): the bridges of live rooms and a lock per meeting.
@@ -158,6 +160,10 @@ class AppContext:
         self.models.remote = lambda ours, sid=None: peer_compute.remote_engine(self, ours, sid)
         self.jobs.share_limit("peer_transcribe", "transcribe")
         self.sessions.type_source = lambda: available_types(self.settings)
+        from ..services import meeting_types
+
+        self.sessions.type_context = lambda session: meeting_types.match_context(self, session)
+        self.sessions.on_typed = lambda sid: meeting_types.apply_playbook(self, sid)
         self.sessions.is_recording = lambda sid: sid in self.active_recordings
         self.repo.on_new_session = self._new_session
         self.repo.after_summary = self._summary_changed

@@ -53,21 +53,34 @@ class SessionService:
         return self.repo.get(session_id)
 
     # The meeting types (settings.meeting_types), set by AppContext; a named meeting without a
-    # type takes the first whose words its title contains (services/meeting_types.py).
+    # type takes the first that recognizes it (services/meeting_types.py `match_type`).
     type_source = None
+    # Set by AppContext: what match_type needs besides the title (attendees, emails, series,
+    # organization), and what a meeting does once it has a type (its playbook).
+    type_context = None
+    on_typed = None
 
     def _typed(self, session: Session | None) -> Session | None:
         if session is None or session.meeting_type or self.type_source is None:
             return session
         from .meeting_types import match_type
 
-        kind = match_type(session.name, self.type_source())
+        extra = self.type_context(session) if self.type_context is not None else {}
+        kind = match_type(session.name, self.type_source(), **extra)
         if kind is None:
             return session
         fields: dict = {"meeting_type": kind.name}
         if kind.local_only:
             fields["local_only"] = True
-        return self.repo.update_fields(session.id, **fields)
+        typed = self.repo.update_fields(session.id, **fields)
+        if typed is not None and self.on_typed is not None:
+            self.on_typed(typed.id)
+            typed = self.repo.get(typed.id) or typed
+        return typed
+
+    def recognize(self, session_id: str) -> Session | None:
+        """Give a meeting without a type the one its calendar event, people or title say."""
+        return self._notify(self._typed(self.repo.get(session_id)))
 
     def create_session(
         self, name: str = DEFAULT_SESSION_NAME, created_at: datetime | None = None
@@ -91,7 +104,11 @@ class SessionService:
         )
         if kind is not None and kind.local_only:
             fields["local_only"] = True
-        return self._notify(self.repo.update_fields(session_id, **fields))
+        session = self.repo.update_fields(session_id, **fields)
+        if session is not None and kind is not None and self.on_typed is not None:
+            self.on_typed(session_id)
+            session = self.repo.get(session_id) or session
+        return self._notify(session)
 
     def update_notes(self, session_id: str, notes: str) -> Session | None:
         return self.repo.update_fields(session_id, notes=notes)

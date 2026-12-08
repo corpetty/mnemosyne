@@ -216,8 +216,9 @@ async def _apply_calendar(ctx: AppContext, session: Session) -> Session:
         return session
     from ...models.session import AgendaItem
     from ...services.calendar_service import agenda_from_description
+    from ...services.meeting_types import series_of
 
-    fields: dict = {"attendees": event.attendees}
+    fields: dict = {"attendees": event.attendees, "series": series_of(event.uid)}
     if not session.agenda and (points := agenda_from_description(event.description)):
         fields["agenda"] = [AgendaItem(text=p) for p in points]
     ctx.repo.update_fields(session.id, **fields)
@@ -439,6 +440,11 @@ async def begin_recording(
                     session.id, copilot_notes=kept if kept and kept.added else None
                 )
             ctx.jobs.submit("copilot", copilot_runner(ctx, session.id), session.id)
+        from ...services.type_suggest import suggest_runner, wanted
+
+        if not keep_notes and wanted(ctx, session.id):  # "This looks like a 1:1"
+            ctx.type_suggestions.pop(session.id, None)
+            ctx.jobs.submit("type_suggest", suggest_runner(ctx, session.id), session.id)
 
     return StartRecordingResponse(
         session_id=session.id,

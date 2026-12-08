@@ -71,8 +71,26 @@ SECRET_FIELDS = frozenset(
 )
 
 
+class TypeResource(BaseModel):
+    """A resource (services/assets.py) a meeting type attaches, with what it is for."""
+
+    asset_id: str
+    context: str = ""
+
+
+class TypeSection(BaseModel):
+    """An extra part of the summary a meeting type asks for (summarization/prompts.py)."""
+
+    key: str = ""  # [a-z0-9_]; "" = made from the title
+    title: str
+    kind: Literal["list", "per_person", "scorecard", "text"] = "list"
+    prompt: str = ""  # what goes in it
+
+
 class MeetingType(BaseModel):
-    """Settings for a kind of meeting, chosen by its title (services/meeting_types.py)."""
+    """A kind of meeting and its playbook (services/meeting_types.py, docs/plans/
+    2026-12-07-meeting-type-playbooks.md): how it is recognized, what it prepares and what its
+    summary holds. Every field but the name is optional."""
 
     name: str
     match: str = ""  # comma-separated words or phrases found in the title, any case
@@ -81,6 +99,25 @@ class MeetingType(BaseModel):
     obsidian_folder: str = ""  # "" = obsidian_subfolder
     local_only: bool = False  # never sent to a cloud model
     auto_record: bool = False  # start recording when such a calendar meeting begins
+    # Recognition besides the title: attendees (names, emails, "@domain", comma-separated),
+    # calendar series ids (Session.series) and organization names (comma-separated).
+    match_people: str = ""
+    match_series: list[str] = Field(default_factory=list)
+    match_organizations: str = ""
+    # Before: agenda points (one per line) for a meeting without an agenda, plus the open action
+    # items of the previous meeting of its series; resources attached.
+    agenda_template: str = ""
+    carry_open_items: bool = True
+    resources: list[TypeResource] = Field(default_factory=list)
+    # After: extra summary sections, the follow-up draft's style, and the previous series
+    # meeting's decisions and open items given to the summary ("Since last time").
+    sections: list[TypeSection] = Field(default_factory=list)
+    followup_style: str = ""
+    series_memory: bool = True
+    # For the live copilot board (not wired yet).
+    watch_for: list[str] = Field(default_factory=list)
+    board_sections: list[str] = Field(default_factory=list)
+    preset: str = ""  # the preset it was copied from (services/meeting_type_presets.py)
 
 
 class Settings(BaseSettings):
@@ -406,6 +443,9 @@ class Settings(BaseSettings):
     # Kinds of meeting (standup, 1:1, customer call...) with their own summary style,
     # instructions, Obsidian folder, local-only and auto-record, matched by title.
     meeting_types: list[MeetingType] = Field(default_factory=list)
+    # During a recording of a meeting without a type, suggest one from the first minutes of the
+    # live transcript (services/type_suggest.py); it never picks by itself.
+    meeting_type_suggest: bool = True
     # Transcripts longer than this (formatted characters, about 4 per token) are summarized
     # in parts and then merged, so small context windows still work. 0 never splits.
     summary_chunk_chars: int = 40000

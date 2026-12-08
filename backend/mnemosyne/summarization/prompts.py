@@ -12,7 +12,16 @@ import re
 from datetime import date, datetime
 from typing import get_args
 
-from ..models.session import ActionItem, Chapter, ClientFact, ClientFactKind, SummaryData
+from ..config import TypeSection
+from ..models.session import (
+    ActionItem,
+    Chapter,
+    ClientFact,
+    ClientFactKind,
+    SectionEntry,
+    SummaryData,
+    SummarySection,
+)
 
 STYLES: dict[str, str] = {
     "meeting": (
@@ -97,17 +106,57 @@ Rules for the client facts:
 """.replace("KINDS", ", ".join(CLIENT_FACT_KINDS))
 
 
-def format_instructions(style: str) -> str:
-    return FORMAT_INSTRUCTIONS + (CLIENT_FORMAT if style == "client" else "")
+# The JSON shape of each kind of section (meeting type playbooks).
+SECTION_SHAPES = {
+    "list": '["<item>", ...]',
+    "per_person": '[{"person": "<name or speaker label>", "items": ["<point>", ...]}]',
+    "scorecard": '[{"criterion": "<what is rated>", "score": "<short rating>", "note": "<why>"}]',
+    "text": '"<markdown, a few short lines>"',
+}
 
 
-def get_system_prompt(segment_count: int, style: str = "meeting", extra: str = "") -> str:
+def sections_instructions(sections: list[TypeSection] | None) -> str:
+    """Asks for the meeting type's sections as the key "sections" of the JSON object."""
+    if not sections:
+        return ""
+    lines = [
+        f'  "{s.key}": {SECTION_SHAPES[s.kind]}'
+        + ("," if i < len(sections) - 1 else "")
+        + f"  // {s.title}"
+        + (f": {' '.join(s.prompt.split())}" if s.prompt.strip() else "")
+        for i, s in enumerate(sections)
+    ]
+    return (
+        'Also include the key "sections" in the JSON object, with exactly these keys:\n'
+        '"sections": {\n' + "\n".join(lines) + "\n}\n"
+        "Rules for the sections: fill each from what was said, in the shape shown (the // "
+        'comment says what goes in it and is not part of the JSON); an empty list or "" when '
+        "the meeting gave nothing for it. Use speaker labels or names as in the transcript. When "
+        "merging parts, merge each section by its key: keep every distinct item, one entry per "
+        "person or criterion.\n"
+    )
+
+
+def format_instructions(style: str, sections: list[TypeSection] | None = None) -> str:
+    return (
+        FORMAT_INSTRUCTIONS
+        + (CLIENT_FORMAT if style == "client" else "")
+        + sections_instructions(sections)
+    )
+
+
+def get_system_prompt(
+    segment_count: int,
+    style: str = "meeting",
+    extra: str = "",
+    sections: list[TypeSection] | None = None,
+) -> str:
     base = STYLES.get(style, STYLES["meeting"])
     brevity = " The transcript is short; be very brief." if segment_count < 10 else ""
     extra_block = (
         f"\nAdditional instructions from the user:\n{extra.strip()}\n" if extra.strip() else ""
     )
-    return f"{base}{brevity}\n{extra_block}\n{format_instructions(style)}"
+    return f"{base}{brevity}\n{extra_block}\n{format_instructions(style, sections)}"
 
 
 def transcript_lines(segments: list[dict]) -> list[str]:
@@ -163,12 +212,14 @@ Keep each item's "at" timestamp (the earliest one when you merge duplicates).
 """
 
 
-def reduce_system_prompt(style: str = "meeting", extra: str = "") -> str:
+def reduce_system_prompt(
+    style: str = "meeting", extra: str = "", sections: list[TypeSection] | None = None
+) -> str:
     base = STYLES.get(style, STYLES["meeting"])
     extra_block = (
         f"\nAdditional instructions from the user:\n{extra.strip()}\n" if extra.strip() else ""
     )
-    return f"{base}\n{REDUCE_PROMPT}{extra_block}\n{format_instructions(style)}"
+    return f"{base}\n{REDUCE_PROMPT}{extra_block}\n{format_instructions(style, sections)}"
 
 
 def part_payload(part: int, start: str, end: str, summary: str, data: SummaryData) -> dict:
@@ -187,7 +238,75 @@ def part_payload(part: int, start: str, end: str, summary: str, data: SummaryDat
         payload["client_facts"] = [
             {"kind": f.kind, "text": f.text, "at": _mmss_or_none(f.at)} for f in data.client_facts
         ]
+    if data.sections:
+        payload["sections"] = {sec.key: section_value(sec) for sec in data.sections}
     return payload
+
+
+def section_value(sec: SummarySection):
+    """A section in the JSON shape the model writes (SECTION_SHAPES)."""
+    if sec.kind == "text":
+        return sec.text
+    if sec.kind == "per_person":
+        return [{"person": e.label, "items": list(e.items)} for e in sec.entries]
+    if sec.kind == "scorecard":
+        return [{"criterion": e.label, "score": e.score, "note": e.text} for e in sec.entries]
+    return [e.text for e in sec.entries]
+
+
+def _one_line(value) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def parse_section(spec: TypeSection, value) -> SummarySection:
+    """A section from the model's JSON; anything not in the expected shape is dropped."""
+    out = SummarySection(key=spec.key, title=spec.title, kind=spec.kind)
+    if spec.kind == "text":
+        if isinstance(value, list):
+            value = "\n".join(f"- {v}" for v in _str_list(value))
+        out.text = value.strip() if isinstance(value, str) else ""
+        if "\\n" in out.text and "\n" not in out.text:
+            out.text = out.text.replace("\\n", "\n")
+        return out
+    if spec.kind == "per_person":
+        rows = value
+        if isinstance(value, dict):  # {"Ana": [...], ...}
+            rows = [{"person": k, "items": v} for k, v in value.items()]
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            person = _one_line(row.get("person") or row.get("name") or row.get("owner"))
+            items = row.get("items") or row.get("points") or []
+            items = _str_list(items if isinstance(items, list) else [items])
+            if not person and not items:
+                continue
+            twin = next((e for e in out.entries if e.label.casefold() == person.casefold()), None)
+            if twin is not None:
+                twin.items += [i for i in items if i not in twin.items]
+            else:
+                out.entries.append(SectionEntry(label=person, items=items))
+        return out
+    if spec.kind == "scorecard":
+        for row in value if isinstance(value, list) else []:
+            if not isinstance(row, dict):
+                continue
+            label = _one_line(row.get("criterion") or row.get("label") or row.get("name"))
+            score = row.get("score", row.get("rating", ""))
+            score = _one_line(str(score)) if isinstance(score, (str, int, float)) else ""
+            note = _one_line(row.get("note") or row.get("text") or row.get("comment"))
+            if label or note:
+                out.entries.append(SectionEntry(label=label, score=score[:40], text=note))
+        return out
+    out.entries = [SectionEntry(text=t) for t in _str_list(value)]
+    return out
+
+
+def parse_sections(value, specs: list[TypeSection] | None) -> list[SummarySection]:
+    """Every asked-for section in order (empty when the model left it out)."""
+    if not specs:
+        return []
+    got = value if isinstance(value, dict) else {}
+    return [parse_section(spec, got.get(spec.key)) for spec in specs]
 
 
 def _item_payload(a: ActionItem) -> dict:
@@ -243,6 +362,11 @@ _FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
 
 def extract_json(text: str) -> dict | None:
+    return extract_object(text, "summary")
+
+
+def extract_object(text: str, key: str = "") -> dict | None:
+    """The first JSON object in a model's reply (fenced or bare), with `key` when given."""
     candidates = [m.group(1) for m in _FENCE.finditer(text)]
     start, end = text.find("{"), text.rfind("}")
     if start != -1 and end > start:
@@ -252,7 +376,7 @@ def extract_json(text: str) -> dict | None:
             obj = json.loads(cand)
         except json.JSONDecodeError:
             continue
-        if isinstance(obj, dict) and "summary" in obj:
+        if isinstance(obj, dict) and (not key or key in obj):
             return obj
     return None
 
@@ -444,11 +568,14 @@ def snap_item_times(data: SummaryData, starts: list[float], tolerance: float = 2
         fact.at = snap(fact.at)
 
 
-def parse_summary_response(text: str, style: str = "meeting") -> tuple[str, SummaryData]:
-    """Return (summary_markdown, structured). Never raises."""
+def parse_summary_response(
+    text: str, style: str = "meeting", sections: list[TypeSection] | None = None
+) -> tuple[str, SummaryData]:
+    """Return (summary_markdown, structured). Never raises. `sections`: the meeting type's
+    (and series memory's), parsed from the key "sections"."""
     obj = extract_json(text)
     if obj is None:
-        return text.strip(), SummaryData(style=style)
+        return text.strip(), SummaryData(style=style, sections=parse_sections(None, sections))
     summary = obj.get("summary")
     if isinstance(summary, list):
         summary = "\n".join(f"- {s}" for s in _str_list(summary))
@@ -472,5 +599,6 @@ def parse_summary_response(text: str, style: str = "meeting") -> tuple[str, Summ
         question_at=question_at,
         chapters=_chapters(obj.get("chapters")),
         client_facts=_client_facts(obj.get("client_facts")),
+        sections=parse_sections(obj.get("sections"), sections),
     )
     return summary.strip(), data

@@ -9,7 +9,7 @@ import logging
 from collections import OrderedDict
 from collections.abc import Callable
 
-from ..config import Settings
+from ..config import Settings, TypeSection
 from ..models.session import ActionItem, ClientFact, SummaryData
 from ..summarization.anthropic_provider import AnthropicProvider
 from ..summarization.ollama import OllamaProvider
@@ -137,7 +137,9 @@ class SummarizationService:
         style: str = "meeting",
         instructions: str = "",
         on_progress: Callable[[str], None] | None = None,
+        sections: list[TypeSection] | None = None,
     ) -> dict:
+        """`sections`: extra parts of the summary (the meeting type's, series memory's)."""
         provider = self.providers.get(provider_name)
         if provider is None:
             available = list(self.providers.keys())
@@ -169,12 +171,22 @@ class SummarizationService:
             len(ranges),
         )
         if len(ranges) == 1:
-            system_prompt = get_system_prompt(len(segments), style=style, extra=instructions)
+            system_prompt = get_system_prompt(
+                len(segments), style=style, extra=instructions, sections=sections
+            )
             raw = await provider.summarize("\n".join(lines), model, system_prompt)
-            summary, data = parse_summary_response(raw, style=style)
+            summary, data = parse_summary_response(raw, style=style, sections=sections)
         else:
             summary, data = await self._summarize_in_parts(
-                provider, model, segments, lines, ranges, style, instructions, on_progress
+                provider,
+                model,
+                segments,
+                lines,
+                ranges,
+                style,
+                instructions,
+                on_progress,
+                sections,
             )
         data.chapters = snap_chapters(data.chapters, starts)
         snap_item_times(data, starts)
@@ -191,7 +203,16 @@ class SummarizationService:
         return min(limits) if limits else 0
 
     async def _summarize_in_parts(
-        self, provider, model, segments, lines, ranges, style, instructions, on_progress
+        self,
+        provider,
+        model,
+        segments,
+        lines,
+        ranges,
+        style,
+        instructions,
+        on_progress,
+        sections=None,
     ) -> tuple[str, SummaryData]:
         """Map: summarize each part on its own. Reduce: merge the partial JSONs."""
         parts = []
@@ -204,11 +225,12 @@ class SummarizationService:
                 b - a,
                 style=style,
                 extra=f"{instructions}\n{partial_instructions(n, total, start, end)}",
+                sections=sections,
             )
             raw = await self._summarize_part(provider, model, system, "\n".join(lines[a:b]))
-            summary, data = parse_summary_response(raw, style=style)
+            summary, data = parse_summary_response(raw, style=style, sections=sections)
             parts.append(part_payload(n, start, end, summary, data))
-        return await self._merge(provider, model, parts, style, instructions, on_progress)
+        return await self._merge(provider, model, parts, style, instructions, on_progress, sections)
 
     async def _summarize_part(self, provider, model: str, system: str, text: str) -> str:
         key = hashlib.sha256(
@@ -224,7 +246,7 @@ class SummarizationService:
         return raw
 
     async def _merge(
-        self, provider, model, parts, style, instructions, on_progress
+        self, provider, model, parts, style, instructions, on_progress, sections=None
     ) -> tuple[str, SummaryData]:
         """Merge partial notes into one summary. When the notes themselves exceed the
         budget (very long meetings), merge them in groups first, then merge the groups."""
@@ -237,26 +259,30 @@ class SummarizationService:
                     merged.append({**group[0], "part": n})
                     continue
                 summary, data = await self._reduce_once(
-                    provider, model, group, style, instructions, on_progress
+                    provider, model, group, style, instructions, on_progress, sections
                 )
                 merged.append(part_payload(n, group[0]["from"], group[-1]["to"], summary, data))
-            return await self._merge(provider, model, merged, style, instructions, on_progress)
-        return await self._reduce_once(provider, model, parts, style, instructions, on_progress)
+            return await self._merge(
+                provider, model, merged, style, instructions, on_progress, sections
+            )
+        return await self._reduce_once(
+            provider, model, parts, style, instructions, on_progress, sections
+        )
 
     async def _reduce_once(
-        self, provider, model, parts, style, instructions, on_progress
+        self, provider, model, parts, style, instructions, on_progress, sections=None
     ) -> tuple[str, SummaryData]:
         if on_progress:
             on_progress(f"Merging {len(parts)} parts")
         raw = await provider.complete(
-            reduce_system_prompt(style, instructions),
+            reduce_system_prompt(style, instructions, sections),
             json.dumps(parts, ensure_ascii=False, indent=1),
             model,
         )
-        summary, data = parse_summary_response(raw, style=style)
+        summary, data = parse_summary_response(raw, style=style, sections=sections)
         if extract_json(raw) is None or not summary:
             logger.warning("Merge step returned no usable JSON; merging parts directly")
-            return merge_parts(parts, style)
+            return merge_parts(parts, style, sections)
         if not data.chapters:
             data.chapters = merge_parts(parts, style)[1].chapters
         return summary, data
@@ -277,7 +303,9 @@ def _group_parts(parts: list[dict], budget: int) -> list[list[dict]]:
     return groups
 
 
-def merge_parts(parts: list[dict], style: str) -> tuple[str, SummaryData]:
+def merge_parts(
+    parts: list[dict], style: str, sections: list[TypeSection] | None = None
+) -> tuple[str, SummaryData]:
     """Deterministic fallback: concatenate the partial notes, dropping duplicates."""
     from .tasks import same_item
 
@@ -332,4 +360,39 @@ def merge_parts(parts: list[dict], style: str) -> tuple[str, SummaryData]:
         question_at=question_at,
         chapters=parse_summary_response(raw_chapters)[1].chapters,
         client_facts=facts,
+        sections=merge_sections(parts, sections),
     )
+
+
+def merge_sections(parts: list[dict], specs: list[TypeSection] | None) -> list:
+    """The parts' sections joined: list items and people's points without repeats, each
+    criterion's last score, texts one after another."""
+    from ..summarization.prompts import parse_section
+    from .tasks import same_item
+
+    out = []
+    for spec in specs or []:
+        merged = parse_section(spec, None)
+        for p in parts:
+            sec = parse_section(spec, (p.get("sections") or {}).get(spec.key))
+            if spec.kind == "text":
+                if sec.text:
+                    merged.text = f"{merged.text}\n{sec.text}".strip()
+            elif spec.kind == "list":
+                for e in sec.entries:
+                    if not any(same_item(e.text, f.text) for f in merged.entries):
+                        merged.entries.append(e)
+            else:
+                for e in sec.entries:
+                    twin = next(
+                        (f for f in merged.entries if f.label.casefold() == e.label.casefold()),
+                        None,
+                    )
+                    if twin is None:
+                        merged.entries.append(e)
+                    elif spec.kind == "per_person":
+                        twin.items += [i for i in e.items if i not in twin.items]
+                    else:  # scorecard: the later part's rating
+                        twin.score, twin.text = e.score or twin.score, e.text or twin.text
+        out.append(merged)
+    return out

@@ -69,7 +69,7 @@ _GUEST_ROOM_ADDED = (
 PUSHED_SEQ_PREFIX = "share_pushed_seq:"
 REFUSED_NOTES_PREFIX = "share_notes_refused:"  # ... and why the owner refused them
 
-LOCAL_FIELDS = frozenset({"status", "audio_file"})
+LOCAL_FIELDS = frozenset({"status", "audio_file", "series"})  # series: not synced yet
 
 # The search index follows its tables by rowid: an index row has the rowid of the row it
 # indexes, so removing one is a lookup. (Matching on session_id and idx, UNINDEXED columns,
@@ -895,6 +895,9 @@ class SessionRepository(VoiceRows):
             self._conn.execute(
                 "ALTER TABLE sessions ADD COLUMN legal_hold TEXT NOT NULL DEFAULT ''"
             )
+        # The calendar series a meeting was recorded during (Session.series; meeting types).
+        if "series" not in cols:
+            self._conn.execute("ALTER TABLE sessions ADD COLUMN series TEXT NOT NULL DEFAULT ''")
         # Library sync. origin: the machine that recorded the meeting ('' = this one);
         # sync_vv: version vector {device id: revision}; sync_seq: position in this machine's
         # change log (meta 'sync_seq' is the counter). Meetings that exist when the columns
@@ -1421,6 +1424,7 @@ class SessionRepository(VoiceRows):
             speakers_reviewed=bool(row["speakers_reviewed"]),
             agenda=[AgendaItem.model_validate(a) for a in json.loads(row["agenda"] or "[]")],
             meeting_type=row["meeting_type"],
+            series=row["series"],
             owner_id=row["owner_id"],
             legal_hold=row["legal_hold"],
             origin=row["origin"],
@@ -1563,6 +1567,7 @@ class SessionRepository(VoiceRows):
             "speakers_reviewed",
             "agenda",
             "meeting_type",
+            "series",
         }
         bad = set(fields) - allowed
         if bad:
@@ -4433,6 +4438,17 @@ class SessionRepository(VoiceRows):
             }
             for r in rows
         ]
+
+    def meeting_kinds(self) -> dict[str, tuple[str, str]]:
+        """id -> (series, meeting_type) of every session the caller may see (meeting types)."""
+        visible = self.visible_ids()
+        with self._lock:
+            rows = self._conn.execute("SELECT id, series, meeting_type FROM sessions").fetchall()
+        return {
+            r["id"]: (r["series"], r["meeting_type"])
+            for r in rows
+            if visible is None or r["id"] in visible
+        }
 
     def meeting_meta(self):
         """Name, date, attendees, summary and notes items of every session, without transcripts."""

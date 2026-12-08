@@ -100,10 +100,18 @@ def build_brief(
     attendees: list[str],
     exclude: str | None = None,
     limit: int = 5,
+    only: set[str] | None = None,
 ) -> Brief:
+    """`only`: these meetings are the related ones (the previous meeting of a series, services/
+    meeting_types.py), whatever their title and people; the others still tell linked tasks'
+    state."""
     related: list[tuple[MeetingMeta, str]] = []
     for m in sorted(meetings, key=lambda x: x.created_at, reverse=True):
         if m.id == exclude:
+            continue
+        if only is not None:
+            if m.id in only:
+                related.append((m, "title"))
             continue
         by_title = bool(title) and title_match(title, m.name)
         by_people = bool(attendees) and people_match(attendees, m.attendees)
