@@ -1,5 +1,6 @@
 """The search index follows transcript rows by rowid (storage/sqlite.py FTS_TRIGGERS)."""
 
+import gc
 import time
 
 from mnemosyne.models.session import Session
@@ -57,7 +58,16 @@ def test_rewriting_a_long_transcript_stays_fast(tmp_path):
     for i in range(100):  # a library of 40,000 lines
         repo.save(Session(name=f"m{i}", transcript=_lines(400)))
     long = repo.save(Session(name="long", transcript=_lines(2000)))
-    t = time.monotonic()
-    repo.edit_segments(long.id, lambda segs: segs[1:])  # every row rewritten
-    assert time.monotonic() - t < 2.0  # was about a minute with the old triggers
+    # Earlier tests leave a large heap behind in the full suite; without freezing it the garbage
+    # collector's passes over it, not the rewrite, decided the time on CI
+    # (2.7-4.3 s against 0.07 s alone).
+    gc.collect()
+    gc.freeze()
+    try:
+        t = time.monotonic()
+        repo.edit_segments(long.id, lambda segs: segs[1:])  # every row rewritten
+        took = time.monotonic() - t
+    finally:
+        gc.unfreeze()
+    assert took < 2.0  # was about a minute with the old triggers
     assert repo.get(long.id).transcript[0].text == "line 1 plain"
