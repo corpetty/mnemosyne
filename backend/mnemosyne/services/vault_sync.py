@@ -769,6 +769,12 @@ def _take_edits(ctx: AppContext, session: Session, path: Path) -> bool:
             blocks = {}  # nothing to compare with: only the annex is kept
         known = {i: (w["owner"], w["text"]) for i, w in blocks.items()}
         note = parse(text, known or rb.known(data), _in_body(ctx, before))
+        # Links to files are wiki links to attachments/ in the note (assets.vault_body).
+        from .assets import from_vault_body
+
+        note.body = from_vault_body(note.body, before.assets)
+        if written.get("body"):
+            written = {**written, "body": from_vault_body(written["body"], before.assets)}
         if not blocks:
             ids = {i for s in SECTIONS for i, _ in section(data, s)}
             for entries in note.sections.values():

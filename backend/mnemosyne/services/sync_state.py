@@ -221,6 +221,7 @@ def export_session(
                 text=x["text"],
                 created_at=x["created_at"],
                 added_at=x["linked_at"],
+                context=x["context"] or "",
             )
             for x in rows["assets"]
         ],

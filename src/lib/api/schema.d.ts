@@ -2112,7 +2112,12 @@ export interface paths {
         delete: operations["detach_api_sessions__session_id__assets__asset_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Set Context
+         * @description What a resource is for in this meeting ("the deck we went through", "the ticket Sam
+         *     mentioned"): the summary is told, so it can point to the resource where it comes up.
+         */
+        patch: operations["set_context_api_sessions__session_id__assets__asset_id__patch"];
         trace?: never;
     };
     "/api/sessions/{session_id}/attendees": {
@@ -5079,6 +5084,11 @@ export interface components {
          */
         Asset: {
             /**
+             * Context
+             * @default
+             */
+            context: string;
+            /**
              * Created At
              * Format: date-time
              */
@@ -5221,6 +5231,11 @@ export interface components {
         };
         /** Body_add_file_api_assets_file_post */
         Body_add_file_api_assets_file_post: {
+            /**
+             * Context
+             * @default
+             */
+            context: string;
             /**
              * File
              * Format: binary
@@ -5909,6 +5924,11 @@ export interface components {
             /** Contacts */
             contacts: components["schemas"]["ContactInfo"][];
             me: components["schemas"]["ContactsMe"];
+        };
+        /** ContextUpdate */
+        ContextUpdate: {
+            /** Context */
+            context: string;
         };
         /**
          * Contribution
@@ -6905,6 +6925,11 @@ export interface components {
         };
         /** LinkCreate */
         LinkCreate: {
+            /**
+             * Context
+             * @default
+             */
+            context: string;
             /** Session Id */
             session_id?: string | null;
             /**
@@ -8459,6 +8484,22 @@ export interface components {
             ok: boolean;
             /** Repo */
             repo: string;
+        };
+        /**
+         * ResourceMention
+         * @description Where a resource attached to the meeting came up (services/assets.py): the summary model
+         *     says so; the summary body links the resource at that point too.
+         */
+        ResourceMention: {
+            /** Asset Id */
+            asset_id: string;
+            /** At */
+            at: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** RestoreRequest */
         RestoreRequest: {
@@ -10164,6 +10205,8 @@ export interface components {
             question_at: (number | null)[];
             /** Question Ids */
             question_ids: string[];
+            /** Resource Mentions */
+            resource_mentions: components["schemas"]["ResourceMention"][];
             /**
              * Source Hash
              * @default
@@ -10218,6 +10261,8 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /** Context */
+            context: string | null;
             /**
              * Created At
              * Format: date-time
@@ -11583,6 +11628,11 @@ export interface components {
         mnemosyne__api__routes__assets__AttachRequest: {
             /** Asset Id */
             asset_id: string;
+            /**
+             * Context
+             * @default
+             */
+            context: string;
         };
         /** FollowupRequest */
         mnemosyne__api__routes__models__FollowupRequest: {
@@ -15309,6 +15359,42 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asset"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_context_api_sessions__session_id__assets__asset_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContextUpdate"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

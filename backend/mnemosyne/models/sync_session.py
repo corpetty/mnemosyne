@@ -86,6 +86,8 @@ class SyncAsset(ApiModel):
     text: str | None = None
     created_at: datetime
     added_at: datetime
+    # What it is for in this meeting. None: an older peer, which does not know (keep ours).
+    context: str | None = None
 
 
 class SyncEvent(ApiModel):

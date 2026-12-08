@@ -318,8 +318,8 @@ export async function listAssets(q = ''): Promise<LibraryAsset[]> {
   return request(`/api/assets?q=${encodeURIComponent(q)}`);
 }
 
-export async function addLink(url: string, title = '', sessionId?: string): Promise<Asset> {
-  return request('/api/assets/link', { method: 'POST', body: JSON.stringify({ url, title, session_id: sessionId ?? null }) });
+export async function addLink(url: string, title = '', sessionId?: string, context = ''): Promise<Asset> {
+  return request('/api/assets/link', { method: 'POST', body: JSON.stringify({ url, title, session_id: sessionId ?? null, context }) });
 }
 
 export async function uploadAsset(file: File, sessionId?: string): Promise<Asset> {
@@ -339,8 +339,13 @@ export async function uploadAsset(file: File, sessionId?: string): Promise<Asset
   return res.json();
 }
 
-export async function attachAsset(sessionId: string, assetId: string): Promise<Asset[]> {
-  return request(`/api/sessions/${sessionId}/assets`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) });
+export async function attachAsset(sessionId: string, assetId: string, context = ''): Promise<Asset[]> {
+  return request(`/api/sessions/${sessionId}/assets`, { method: 'POST', body: JSON.stringify({ asset_id: assetId, context }) });
+}
+
+/** What a resource is for in this meeting; the summary is told. */
+export async function setAssetContext(sessionId: string, assetId: string, context: string): Promise<Asset[]> {
+  return request(`/api/sessions/${sessionId}/assets/${assetId}`, { method: 'PATCH', body: JSON.stringify({ context }) });
 }
 
 export async function detachAsset(sessionId: string, assetId: string): Promise<Asset[]> {

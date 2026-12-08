@@ -1027,6 +1027,17 @@ titles and text excerpts; the note links them and copies files to `attachments/`
 `<data_dir>/assets`, encrypted with encryption at rest, and in backups. Changes publish
 `{type: "assets", session_id}`.
 
+Context per meeting: `context` on a session's asset says what the resource is for in that meeting
+(`""` in the library; up to 2000 characters). Set it with `context` on `POST /api/assets/link`,
+`POST /api/assets/file` (form field) and `POST /api/sessions/{id}/assets`, or
+`PATCH /api/sessions/{id}/assets/{asset_id} {context}` → the session's assets. It travels with
+library sync (`SyncAsset.context`; `null` from an older peer keeps ours). The summary prompt lists
+resources as `[R1]`, `[R2]`… with their context; the model cites them in the body, which is saved
+with markdown links (a link's own address, a file as `#resource-<id>`, which the app opens), and
+says where each came up: `summary_data.resource_mentions` `[{asset_id, at, note}]`. The Obsidian
+note links files to their copy in `attachments/` (and reads them back as the app's links);
+publications keep only the titles.
+
 ### Other assistants' notes: `POST /api/sessions/{session_id}/external-notes` (+ `/file`, `DELETE …/{id}`)
 `{text, source?}` or a file → `{id, source, text, filename, added_at}`; `source` is recognized when
 blank (Gemini, Zoom, Otter, Teams Copilot, Fireflies, Fathom...). The summary uses them as context

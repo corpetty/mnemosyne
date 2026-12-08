@@ -139,22 +139,150 @@ def attach_calendar_links(app: AppContext, session_id: str, description: str) ->
     return n
 
 
+def resource_labels(assets: list[Asset]) -> dict[str, Asset]:
+    """The labels the summary model knows the meeting's resources by: R1, R2... in the order
+    they were attached."""
+    return {f"R{i}": a for i, a in enumerate(assets, start=1)}
+
+
+RESOURCES_FORMAT = """\
+When something said in the meeting is about one of these resources (someone mentions the
+document, link, deck or ticket, or discusses what it covers), cite it with its label in square
+brackets right where it comes up in the "summary" text, for example "We went through the
+launch plan [R1]". Cite only when the meeting really refers to it; never invent labels.
+Also add the key "resources" to the JSON object: one entry for each resource that came up,
+[{"ref": "<label>", "at": "<MM:SS of the line where it first comes up>",
+  "note": "<what was said about it, up to 12 words>"}]; an empty list when none did."""
+
+
 def resources_hint(app: AppContext, session_id: str, budget: int = 8000) -> str:
-    """The meeting's resources for the summary: titles and links, then excerpts of their
-    text (within `budget` characters)."""
+    """The meeting's resources for the summary: labels, titles, links and what each is for,
+    then excerpts of their text (within `budget` characters), and how to cite them."""
     session = app.sessions.get_session(session_id)
     if session is None or not session.assets:
         return ""
-    lines = [f"- {a.title}" + (f" ({a.url})" if a.url else "") for a in session.assets]
+    labels = resource_labels(session.assets)
+    lines = []
+    for label, a in labels.items():
+        line = f"- [{label}] {a.title}" + (f" ({a.url})" if a.url else "")
+        if a.context:
+            line += f": {' '.join(a.context.split())}"
+        lines.append(line)
     out = "Resources shared for this meeting:\n" + "\n".join(lines)
+    by_id = {a.id: label for label, a in labels.items()}
     left = budget
     for asset, text in app.repo.asset_texts(session_id):
         if left <= 200:
             break
         excerpt = text[: min(left, 3000)]
-        out += f"\n\nExcerpt of {asset.title}:\n{excerpt}"
+        out += f"\n\nExcerpt of [{by_id.get(asset.id, '?')}] {asset.title}:\n{excerpt}"
         left -= len(excerpt)
     return (
         out + "\n(Use the resources for context and correct names; the meeting is what is "
-        "summarized.)"
+        "summarized.)\n" + RESOURCES_FORMAT
     )
+
+
+# A citation the model wrote: [R1], or several in one pair of brackets: [R1, R3].
+_CITE = re.compile(r"\[\s*(R\d{1,3}(?:\s*[,;]\s*R\d{1,3})*)\s*\](?!\()")
+
+
+def resource_href(asset: Asset) -> str:
+    """Where a summary's link to a resource points: a link's own address; a file is kept
+    by Mnemosyne, so it is an anchor the app opens (`#resource-<id>`)."""
+    return asset.url if asset.kind == "link" and asset.url else f"#resource-{asset.id}"
+
+
+def _md_label(title: str) -> str:
+    return re.sub(r"[\[\]]", "", " ".join(title.split())) or "resource"
+
+
+def link_citations(body: str, assets: list[Asset]) -> str:
+    """The summary body with the model's [R1] citations turned into markdown links to the
+    resources. Unknown labels are dropped; a resource cited twice in a row stays one link."""
+    labels = resource_labels(assets)
+
+    def sub(m: re.Match) -> str:
+        links = []
+        for label in re.findall(r"R\d+", m.group(1)):
+            asset = labels.get(label)
+            if asset is None:
+                continue
+            link = f"[{_md_label(asset.title)}]({resource_href(asset)})"
+            if link not in links:
+                links.append(link)
+        return f"({', '.join(links)})" if links else ""
+
+    out = _CITE.sub(sub, body or "")
+    return re.sub(r"[ \t]+([.,;:!?])", r"\1", re.sub(r"[ \t]{2,}", " ", out))
+
+
+def resolve_mentions(mentions: list, assets: list[Asset]) -> list:
+    """The model's mentions (labels in `asset_id`) as asset ids, in time order, one per
+    resource (the earliest), unknown labels dropped."""
+    labels = resource_labels(assets)
+    seen: dict[str, object] = {}
+    for m in mentions:
+        asset = labels.get(m.asset_id.strip().upper().strip("[]"))
+        if asset is None:
+            continue
+        m.asset_id = asset.id
+        prev = seen.get(asset.id)
+        if prev is None or (m.at is not None and (prev.at is None or m.at < prev.at)):
+            seen[asset.id] = m
+    return sorted(seen.values(), key=lambda m: (m.at is None, m.at or 0.0))
+
+
+_RESOURCE_LINK = re.compile(r"\[([^\]]+)\]\((#resource-[\w-]+|https?://[^)\s]+)\)")
+
+
+def unlink_resources(text: str, assets: list[Asset], keep=None) -> str:
+    """Links to the meeting's resources replaced by `keep(asset, label)` (default: the label
+    alone), for readers that must not get the address (a publication) or cannot open a file
+    anchor. Links that are not to an attached resource stay as they are."""
+    by_href = {resource_href(a): a for a in assets}
+
+    def sub(m: re.Match) -> str:
+        if m.group(2).startswith("#resource-"):
+            asset = by_href.get(m.group(2))
+            if asset is None:
+                return m.group(1)
+        else:
+            asset = by_href.get(m.group(2))
+            if asset is None:
+                return m.group(0)
+        return keep(asset, m.group(1)) if keep else m.group(1)
+
+    return _RESOURCE_LINK.sub(sub, text or "")
+
+
+_FILE_ANCHOR = re.compile(r"\[([^\]]+)\]\(#resource-([\w-]+)\)")
+
+
+def vault_body(body: str, files: dict[str, str]) -> str:
+    """A summary body for the Obsidian note: links to files (`#resource-<id>`) become wiki links
+    to their copies in attachments/ (`files`: asset id -> file name there), or their label."""
+
+    def sub(m: re.Match) -> str:
+        name = files.get(m.group(2))
+        return f"[[{name}|{m.group(1)}]]" if name else m.group(1)
+
+    return _FILE_ANCHOR.sub(sub, body or "")
+
+
+_VAULT_FILE = re.compile(r"\[\[([\w-]{1,40})-[^|\]]*\|([^\]]+)\]\]")
+
+
+def from_vault_body(body: str | None, assets: list[Asset]) -> str | None:
+    """`vault_body` undone for a body read back from the note: wiki links to an attached
+    file's copy become the app's links again. Idempotent."""
+    if not body:
+        return body
+    ids = {a.id for a in assets if a.kind == "file"}
+
+    def sub(m: re.Match) -> str:
+        if m.group(1) not in ids:
+            return m.group(0)
+        return f"[{m.group(2)}](#resource-{m.group(1)})"
+
+    return _VAULT_FILE.sub(sub, body)
