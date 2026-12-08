@@ -121,7 +121,10 @@ never leaks into another's view. Cross-store communication uses callbacks and th
 ### Database
 
 Sessions live in `data/mnemosyne.db` (SQLite, WAL mode, stdlib `sqlite3`), via
-`storage/sqlite.py::SessionRepository`:
+`storage/sqlite.py::SessionRepository`. sqlite.py holds the connection, migrations, the read rule,
+meeting reads and writes and `_touch`; each other area is a mixin in its own module under `storage/`
+(annotations, library, publications, notes, record_rows, items, sharing, search, speakers, sync,
+voices), the schema is `storage/schema.py` and shared row helpers are `storage/rows.py`. Tables:
 
 - `sessions`: metadata, summary, notes, participants, mixed `audio_file`
 - `segments`: one row per transcript segment (word timings as JSON), cascade-deleted
@@ -134,11 +137,11 @@ imported once (files are left in place).
 
 `segments_fts` and `sessions_fts` (FTS5, unicode61 tokenizer) are kept in sync by triggers on
 `segments` and `sessions`. Databases created before schema 3 are backfilled on open. User input is
-turned into a safe query by quoting every term (`storage/sqlite.py::fts_query`).
+turned into a safe query by quoting every term (`storage/rows.py::fts_query`).
 
 ### Ask across meetings
 
-`storage/sqlite.py::retrieve` ranks transcript windows and session summaries for a question
+`storage/search.py::SearchRows.retrieve` ranks transcript windows and session summaries for a question
 (any-term FTS5 + bm25, context lines merged, each window remembering its best-matching line);
 `services/ask_service.py` numbers the passages into a budgeted prompt, calls the provider's generic
 `complete()`, and maps `[n]` markers back to citations. Answers are stored in the `asks` table.

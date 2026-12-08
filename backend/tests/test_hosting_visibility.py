@@ -575,7 +575,14 @@ def test_the_personal_settings_are_settings():
 # go through the scope (access.read_scope / repo.visible_ids / repo.ids_seen_by), on a host too.
 KNOWN_READERS = {
     "access.py",
+    # The session repository: sqlite.py and its mixins, which apply the rule itself.
     "storage/sqlite.py",
+    "storage/annotations.py",
+    "storage/items.py",
+    "storage/library.py",
+    "storage/record_rows.py",
+    "storage/search.py",
+    "storage/speakers.py",
     "api/websocket.py",
     "api/routes/ask.py",  # the Ask note: the vault scope's ids
     "api/routes/audio.py",

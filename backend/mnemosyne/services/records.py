@@ -1,6 +1,6 @@
 """Meeting records a team can rely on, when Mnemosyne is where its meetings are kept.
 
-- Versions: a replaced transcript or summary is kept (storage/sqlite.py keep_version).
+- Versions: a replaced transcript or summary is kept (storage/record_rows.py keep_version).
 - Seals: after a transcription, a summary, an edit or an event (EVENT_SEALS), a manifest of the
   meeting (storage/records.py, format 2: a digest of each part — transcript, summary, its
   structured parts, notes, comments, details, other assistants' notes — and of each audio file's
