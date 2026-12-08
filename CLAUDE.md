@@ -825,7 +825,7 @@ when that is erased or audio retention removes it (`narration.forget_meeting`). 
 it. Never play a narration or test audio on the machine (see Gotchas). Tests: tests/voice_fakes.py (pitches as voices; WAV in place
 of ffmpeg where it is missing) and a stand-in worker in test_synthesis_engines.py.
 
-Meeting type playbooks (unreleased, docs/plans/2026-12-07-meeting-type-playbooks.md, API in docs/api-reference.md "Meeting type
+Meeting type playbooks (released as 0.36.0, docs/plans/2026-12-07-meeting-type-playbooks.md, API in docs/api-reference.md "Meeting type
 playbooks"): types stay settings; every new `MeetingType` field is optional. Recognition (services/meeting_types.py `match_type`):
 calendar series (`Session.series`, column `sessions.series`, the event uid without `@<start>`, set by `_apply_calendar`; local, not
 synced, not in records meta), people/emails/@domains, organizations, then title words. `apply_playbook` (SessionService `on_typed`)
@@ -836,7 +836,7 @@ decisions and open items plus a `since_last` section. `followup_style` goes into
 services/meeting_type_presets.py. A `type_suggest` job (services/type_suggest.py) suggests a type once, 3 minutes into a recording
 of an untyped meeting, `think=False`; it never sets one. The copilot board takes the type's `board_sections` (a point's `section`) and `watch_for` (`CopilotBoard.watch`, the `seen` op).
 
-Copilot board (unreleased, docs/plans/2026-12-07-copilot-board-meeting-types-virtual-mic.md part 1): the live
+Copilot board (released as 0.36.0, docs/plans/2026-12-07-copilot-board-meeting-types-virtual-mic.md part 1): the live
 copilot keeps topics (services/copilot_board.py, `CopilotNotes.board`, setting `copilot_board`): the model answers
 with operations on the board's ids (`apply_ops`, at most 2 new topics an update), never rewrites it; the flat lists
 are its projection (`project`) so the summary hint, live to-dos and Ask read them as before. Provider `local`, the
