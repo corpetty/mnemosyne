@@ -778,9 +778,12 @@ the same as one of these is never added again, so a reworded or deleted line sta
 `copilot_notes_added` (`count`).
 The copilot board (`copilot_board`, default on; not with provider `local`): the notes also carry `board`
 `{now, threads: [{id, title, started_at, status: active|done, agenda: [n], points, decisions, actions,
-questions}], parked, next_id}`, items `{id, text, at, owner?, answer?, answered_at?}` (services/copilot_board.py).
-The model answers with operations on the board's ids (topic, now, point, decision, action, question, answer,
-park, done, edit, agenda); at most two new topics an update; the flat fields above are the board's
+questions}], parked, watch, next_id}`, items `{id, text, at, owner?, answer?, answered_at?, section}`
+(services/copilot_board.py). The model answers with operations on the board's ids (topic, now, point, decision,
+action, question, answer, park, done, edit, agenda, seen); at most two new topics an update; the meeting
+type's `board_sections` are the sections a point may name (`section`, others dropped) and its `watch_for` fills
+`watch` `[{id, text, seen_at, note, thread}]`, which `seen` marks the first time a subject comes up (in the
+notes under `### Watch for` once seen; the summary hint names those that never came up); the flat fields above are the board's
 projection (one summary bullet per topic, open questions = the unanswered ones). Two unreadable replies in a
 row fall back to the flat notes for the rest of the recording, and a recording whose notes are flat stays
 flat. In the notes each topic is a `### <title>` line with its items after it (`added` entries carry
@@ -1016,8 +1019,8 @@ Design: docs/plans/2026-12-07-meeting-type-playbooks.md. A type also has (all op
 series ids), `match_organizations` (comma-separated organization names), `agenda_template` (one
 point per line), `carry_open_items` (default true), `resources` (`[{asset_id, context}]`),
 `sections` (`[{key, title, kind: list|per_person|scorecard|text, prompt}]`), `followup_style`,
-`series_memory` (default true), `watch_for` and `board_sections` (kept for the live copilot board,
-not used yet), `preset`. Recognition order: series, people, organization, title words.
+`series_memory` (default true), `watch_for` and `board_sections` (for the live copilot board, see
+the copilot section), `preset`. Recognition order: series, people, organization, title words.
 `Session.series` is the calendar series the meeting was recorded during (the event uid without
 `@<start>`, set at recording start; not synced). When a meeting gets a type (recognized or
 chosen) and has no agenda, the template's points and the previous series meeting's open action

@@ -313,3 +313,116 @@ async def test_unreadable_board_replies_fall_back_to_the_flat_notes(
     assert notes.board is None and notes.summary == ["flat notes"]
     task.cancel()
     await task
+
+
+# ---- the meeting type's board sections and watch-for ----------------------------------------
+
+
+def test_points_go_into_the_types_sections_only():
+    board = cb.apply_ops(
+        None,
+        [
+            {"op": "topic", "title": "Ana", "at": "00:10"},
+            {"op": "point", "text": "Login is blocked on review", "section": "blockers"},
+            {"op": "point", "text": "Wrote the runbook", "section": "Yesterday"},
+            {"op": "point", "text": "Lunch was good", "section": "Gossip"},  # not a section
+            {"op": "decision", "text": "Ship Friday", "section": "Blockers"},  # points only
+        ],
+        sections=["Yesterday", "Today", "Blockers"],
+    )
+    t = board.threads[0]
+    assert [(p.text, p.section) for p in t.points] == [
+        ("Login is blocked on review", "Blockers"),
+        ("Wrote the runbook", "Yesterday"),
+        ("Lunch was good", ""),
+    ]
+    assert t.decisions[0].section == ""
+    assert "point [p2] (Blockers) Login is blocked on review" in cb.render(board)
+    assert ("summary", "Blockers: Login is blocked on review", None, "t1") in cb.note_items(board)
+    assert "  - Blockers: Login is blocked on review" in cb.hint(board)
+    system = cb.system_prompt(None, ["Yesterday", "Today", "Blockers"])
+    assert '"Yesterday", "Today", "Blockers"' in system and '"seen"' not in system
+
+
+def test_watch_for_is_seeded_once_and_marked_when_it_comes_up():
+    board = cb.seed_watch(None, ["pricing", " Deadlines ", "pricing", ""])
+    assert [(w.id, w.text) for w in board.watch] == [("w1", "pricing"), ("w2", "Deadlines")]
+    assert cb.seed_watch(board, ["Pricing", "deadlines"]) is board  # nothing new
+    assert "[w1] pricing (not yet)" in cb.render(board)
+    assert '"seen"' in cb.system_prompt(None, watch=True)
+    board = cb.apply_ops(
+        board,
+        [
+            {"op": "topic", "title": "Renewal", "at": "02:00"},
+            {"op": "seen", "watch": "w1", "text": "They want 10% off", "at": "03:15"},
+            {"op": "seen", "watch": "w1", "text": "Again", "at": "09:00"},  # first time only
+            {"op": "seen", "watch": "w9", "text": "Unknown"},
+        ],
+    )
+    w1, w2 = board.watch
+    assert (w1.seen_at, w1.note, w1.thread) == (195.0, "They want 10% off", board.threads[0].id)
+    assert w2.seen_at is None
+    assert "[w1] pricing (came up at 03:15)" in cb.render(board)
+    # Only what came up goes into the notes (a notes line is written once).
+    assert cb.note_items(board)[-2:] == [
+        ("topic", "Watch for", None, "watch"),
+        ("summary", "pricing (came up at 03:15): They want 10% off", None, "watch"),
+    ]
+    hint = cb.hint(board)
+    assert "pricing (came up at 03:15): They want 10% off" in hint
+    assert "Deadlines (never came up)" in hint
+    # A type changed during the meeting adds its subjects; seen ones stay seen.
+    more = cb.seed_watch(board, ["deadlines", "competitors"])
+    assert [w.text for w in more.watch] == ["pricing", "Deadlines", "competitors"]
+    assert more.watch[0].seen_at == 195.0 and more.watch[2].id != more.watch[1].id
+
+
+@pytest.mark.anyio
+async def test_update_board_takes_the_types_sections_and_watch_for():
+    calls = []
+
+    async def complete(system, user):
+        calls.append((system, user))
+        return json.dumps(
+            {
+                "ops": [
+                    {"op": "point", "text": "Budget is tight", "section": "risks"},
+                    {"op": "seen", "watch": "w1", "text": "Budget is tight", "at": "00:00"},
+                ]
+            }
+        )
+
+    got = await update_board(
+        complete, None, "s", [_seg(0, "budget is tight")], None, ["Risks"], ["budget"]
+    )
+    system, user = calls[0]
+    assert '"Risks"' in system and '"seen"' in system and "[w1] budget (not yet)" in user
+    assert got.board.threads[0].points[0].section == "Risks"
+    assert got.board.watch[0].seen_at == 0.0
+
+
+@pytest.mark.anyio
+async def test_the_runner_uses_the_meetings_type(ctx, fake_provider, monkeypatch):
+    from mnemosyne.config import MeetingType
+
+    clock = [1000.0]
+    monkeypatch.setattr(copilot, "time", types.SimpleNamespace(monotonic=lambda: clock[0]))
+    ctx.settings.meeting_types = [
+        MeetingType(name="Standup", board_sections=["Blockers"], watch_for=["release date"])
+    ]
+    sid = ctx.repo.save(Session(name="live", meeting_type="Standup")).id
+    ctx.settings.default_provider = "fake"
+    fake_provider.reply = json.dumps({"ops": []})
+    live = FakeLive()
+    ctx.live[sid] = live
+    job_ctx, _ = _job()
+    task = asyncio.create_task(copilot_runner(ctx, sid, tick=0.01)(job_ctx))
+    live.committed.append(_seg(0, "y" * MIN_NEW_CHARS))
+    clock[0] += 1000
+    await _until(lambda: fake_provider.calls)
+    call = fake_provider.calls[0]
+    assert '"Blockers"' in call["system_prompt"] and "[w1] release date (not yet)" in str(call)
+    await _until(lambda: sid in ctx.copilot_notes)
+    assert [w.text for w in ctx.copilot_notes[sid].board.watch] == ["release date"]
+    task.cancel()
+    await task

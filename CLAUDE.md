@@ -834,7 +834,7 @@ fills an empty agenda from `agenda_template` plus the previous series meeting's 
 not merged by summary_doc; default [] so records digests are unchanged) and, with `series_memory`, the previous series meeting's
 decisions and open items plus a `since_last` section. `followup_style` goes into the follow-up prompt. Presets in
 services/meeting_type_presets.py. A `type_suggest` job (services/type_suggest.py) suggests a type once, 3 minutes into a recording
-of an untyped meeting, `think=False`; it never sets one. `watch_for` / `board_sections` are stored but not wired into the copilot.
+of an untyped meeting, `think=False`; it never sets one. The copilot board takes the type's `board_sections` (a point's `section`) and `watch_for` (`CopilotBoard.watch`, the `seen` op).
 
 Copilot board (unreleased, docs/plans/2026-12-07-copilot-board-meeting-types-virtual-mic.md part 1): the live
 copilot keeps topics (services/copilot_board.py, `CopilotNotes.board`, setting `copilot_board`): the model answers
@@ -842,7 +842,9 @@ with operations on the board's ids (`apply_ops`, at most 2 new topics an update)
 are its projection (`project`) so the summary hint, live to-dos and Ask read them as before. Provider `local`, the
 setting off, a recording already flat, or two unreadable replies: the flat notes. In the notes each topic is a
 `### <title>` cp line (CopilotAdded `thread`, kinds topic/answer) and later items go after their topic's last line.
-Panel: components/CopilotBoard.svelte (Now, topics, Catch me up; compact when the copilot writes the notes).
+Panel: components/CopilotBoard.svelte (Now, watch-for chips, topics with points grouped by section, Catch me up;
+compact when the copilot writes the notes). A meeting type's `board_sections` and `watch_for` shape it (`seed_watch`,
+the `seen` op; seen subjects go into the notes under `### Watch for`, never-seen ones into the summary hint).
 
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 

@@ -5266,6 +5266,11 @@ export interface components {
             id: string;
             /** Owner */
             owner: string | null;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
             /** Text */
             text: string;
         };
@@ -6100,6 +6105,8 @@ export interface components {
             parked: components["schemas"]["BoardItem"][];
             /** Threads */
             threads: components["schemas"]["BoardThread"][];
+            /** Watch */
+            watch: components["schemas"]["WatchItem"][];
         };
         /** CopilotItem */
         CopilotItem: {
@@ -11787,6 +11794,26 @@ export interface components {
             name?: string | null;
             /** Reference Idx */
             reference_idx?: number | null;
+        };
+        /**
+         * WatchItem
+         * @description Something the meeting's type asks the copilot to watch for (`MeetingType.watch_for`),
+         *     and whether and when it came up.
+         */
+        WatchItem: {
+            /** Id */
+            id: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Seen At */
+            seen_at: number | null;
+            /** Text */
+            text: string;
+            /** Thread */
+            thread: string | null;
         };
         /** WordSegment */
         "WordSegment-Input": {

@@ -110,6 +110,18 @@ class BoardItem(ApiModel):
     owner: str | None = None  # an action item's
     answer: str = ""  # a question's, once answered
     answered_at: float | None = None
+    section: str = ""  # a point's board section, one of its meeting type's `board_sections`
+
+
+class WatchItem(ApiModel):
+    """Something the meeting's type asks the copilot to watch for (`MeetingType.watch_for`),
+    and whether and when it came up."""
+
+    id: str  # w1, w2...
+    text: str  # what to watch for, as the type names it
+    seen_at: float | None = None  # seconds: when it first came up; None = not yet
+    note: str = ""  # what was said about it then
+    thread: str | None = None  # the topic it came up in
 
 
 class BoardThread(ApiModel):
@@ -133,6 +145,7 @@ class CopilotBoard(ApiModel):
     now: str | None = None  # the thread being discussed
     threads: list[BoardThread] = Field(default_factory=list)
     parked: list[BoardItem] = Field(default_factory=list)
+    watch: list[WatchItem] = Field(default_factory=list)  # from the meeting type's watch_for
     next_id: int = 1  # the next item or thread number
 
 

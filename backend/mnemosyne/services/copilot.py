@@ -22,6 +22,7 @@ from ..models.transcript import TranscriptSegment
 from ..summarization.privacy import is_cloud
 from ..summarization.prompts import extract_json, transcript_lines
 from .copilot_notes import add_new
+from .meeting_types import session_type
 
 if TYPE_CHECKING:
     from ..api.context import AppContext
@@ -161,24 +162,29 @@ async def update_board(
     session_id: str,
     segments: list[TranscriptSegment],
     agenda: list[str] | None = None,
+    sections: list[str] | None = None,
+    watch_for: list[str] | None = None,
 ) -> CopilotNotes | None:
     """The board with the lines after `previous.lines` folded in by the model's operations;
-    the flat lists are its projection. None if the reply had no readable operations."""
+    the flat lists are its projection. None if the reply had no readable operations.
+    `sections` and `watch_for` come from the meeting's type (MeetingType.board_sections,
+    watch_for)."""
     from . import copilot_board as cb
 
     start = previous.lines if previous else 0
     new = segments[start:]
     if not new:
         return previous
-    board = previous.board if previous else None
+    board = cb.seed_watch(previous.board if previous else None, watch_for)
+    sections = cb.clean_names(sections)
     raw = await complete(
-        cb.system_prompt(agenda),
+        cb.system_prompt(agenda, sections, watch=bool(board and board.watch)),
         cb.user_prompt(board, agenda, transcript_lines(_segment_dicts(new))),
     )
     ops = cb.parse_ops(raw)
     if ops is None:
         return None
-    board = cb.apply_ops(board, ops, len(agenda or []))
+    board = cb.apply_ops(board, ops, len(agenda or []), sections)
     fresh = CopilotNotes(
         session_id=session_id, lines=len(segments), board=board, **cb.project(board)
     )
@@ -314,9 +320,18 @@ def copilot_runner(app: AppContext, session_id: str, tick: float = 5.0):
                 board = board_failures < 2 and use_board(
                     app.settings.copilot_board, provider, notes
                 )
+                kind = session_type(app.settings, current) if current else None
                 try:
                     if board:
-                        fresh = await update_board(complete, notes, session_id, segments, agenda)
+                        fresh = await update_board(
+                            complete,
+                            notes,
+                            session_id,
+                            segments,
+                            agenda,
+                            kind.board_sections if kind else None,
+                            kind.watch_for if kind else None,
+                        )
                         board_failures = board_failures + 1 if fresh is None else 0
                     else:
                         fresh = await update_notes(complete, notes, session_id, segments, agenda)

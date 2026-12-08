@@ -114,7 +114,8 @@ class MeetingType(BaseModel):
     sections: list[TypeSection] = Field(default_factory=list)
     followup_style: str = ""
     series_memory: bool = True
-    # For the live copilot board (not wired yet).
+    # For the live copilot board (services/copilot_board.py): sections its points are sorted
+    # into, and subjects it marks when they first come up.
     watch_for: list[str] = Field(default_factory=list)
     board_sections: list[str] = Field(default_factory=list)
     preset: str = ""  # the preset it was copied from (services/meeting_type_presets.py)

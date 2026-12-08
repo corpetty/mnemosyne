@@ -10,6 +10,10 @@ was said, nothing churns, and an answered question keeps its answer.
 `CopilotNotes`' flat lists stay as the board's projection (`project`), so the summary hint, the
 to-dos carried into the summary, the copilot's Ask and older peers read them as before.
 
+A meeting type (services/meeting_types.py) shapes the board: its `board_sections` are sections
+a point can be sorted into ("Blockers", "Risks"), and its `watch_for` subjects are kept on the
+board (`watch`) and marked when they first come up.
+
 Pure functions only: services/copilot.py calls the model and stores the result.
 """
 
@@ -19,7 +23,7 @@ import json
 import re
 from typing import Any
 
-from ..models.session import BoardItem, BoardThread, CopilotBoard, CopilotItem
+from ..models.session import BoardItem, BoardThread, CopilotBoard, CopilotItem, WatchItem
 from ..summarization.prompts import mmss, parse_seconds
 from .tasks import same_item
 
@@ -55,6 +59,15 @@ The meeting has an agenda (numbered below). A "topic" op may carry "agenda": [<n
 agenda points it covers, and {"op": "agenda", "topic": "<id>", "points": [<numbers>]} links an
 existing topic to agenda points."""
 
+SECTIONS_PROMPT = """
+This kind of meeting sorts its points into sections: {names}. Give a "point" op a "section" with
+one of these names when the point belongs there; leave it out otherwise."""
+
+WATCH_PROMPT = """
+Watch for the subjects listed under "Watch for" (ids in brackets). The first time one comes up,
+add {"op": "seen", "watch": "<id>", "topic": "<id>", "text": "<what was said about it, short>",
+"at": "<MM:SS>"}. Only when it is really discussed, not for a passing word."""
+
 
 def _clean(text: Any) -> str:
     return " ".join(text.split())[:MAX_TEXT] if isinstance(text, str) else ""
@@ -70,11 +83,20 @@ def _owner(value: Any) -> str | None:
 
 def render(board: CopilotBoard | None, agenda: list[str] | None = None) -> str:
     """The board as the model is shown it: topics with ids and times, the active ones with
-    their latest points, every open decision, action and question, and the parked subjects."""
+    their latest points, every open decision, action and question, the parked subjects and what
+    to watch for."""
     lines: list[str] = []
     if agenda:
         lines.append("Agenda:")
         lines += [f"{i}. {t}" for i, t in enumerate(agenda, 1)]
+        lines.append("")
+    if board is not None and board.watch:
+        lines.append("Watch for:")
+        lines += [
+            f"[{w.id}] {w.text}"
+            + (f" (came up at {mmss(w.seen_at)})" if w.seen_at is not None else " (not yet)")
+            for w in board.watch
+        ]
         lines.append("")
     if board is None or not (board.threads or board.parked):
         lines.append("Notes so far: none yet.")
@@ -89,7 +111,10 @@ def render(board: CopilotBoard | None, agenda: list[str] | None = None) -> str:
             hidden = len(t.points) - SHOWN_POINTS
             if hidden > 0:
                 lines.append(f"  ({hidden} earlier points)")
-            lines += [f"  point [{p.id}] {p.text}" for p in t.points[-SHOWN_POINTS:]]
+            lines += [
+                f"  point [{p.id}] " + (f"({p.section}) " if p.section else "") + p.text
+                for p in t.points[-SHOWN_POINTS:]
+            ]
         else:
             lines.append(f"  ({len(t.points)} points)")
         lines += [f"  decided [{d.id}] {d.text}" for d in t.decisions]
@@ -107,8 +132,37 @@ def render(board: CopilotBoard | None, agenda: list[str] | None = None) -> str:
     return "\n".join(lines)
 
 
-def system_prompt(agenda: list[str] | None) -> str:
-    return BOARD_PROMPT + (AGENDA_BOARD_PROMPT if agenda else "")
+def system_prompt(
+    agenda: list[str] | None, sections: list[str] | None = None, watch: bool = False
+) -> str:
+    prompt = BOARD_PROMPT + (AGENDA_BOARD_PROMPT if agenda else "")
+    if sections:
+        prompt += SECTIONS_PROMPT.format(names=", ".join(f'"{s}"' for s in sections))
+    return prompt + (WATCH_PROMPT if watch else "")
+
+
+def clean_names(names: list[str] | None) -> list[str]:
+    """A meeting type's section or watch-for names, stripped, without blanks or repeats."""
+    out: list[str] = []
+    for name in names or []:
+        name = _clean(name)[:80]
+        if name and not any(name.casefold() == x.casefold() for x in out):
+            out.append(name)
+    return out
+
+
+def seed_watch(board: CopilotBoard | None, watch_for: list[str] | None) -> CopilotBoard | None:
+    """`board` with the meeting type's watch-for subjects it does not have yet (a copy; the
+    board itself when there are none to add). Subjects already on it stay, seen or not."""
+    have = {w.text.casefold() for w in board.watch} if board is not None else set()
+    names = [n for n in clean_names(watch_for) if n.casefold() not in have]
+    if not names:
+        return board
+    b = board.model_copy(deep=True) if board else CopilotBoard()
+    for name in names:
+        b.watch.append(WatchItem(id=f"w{b.next_id}", text=name))
+        b.next_id += 1
+    return b
 
 
 def user_prompt(board: CopilotBoard | None, agenda: list[str] | None, new_lines: list[str]) -> str:
@@ -210,10 +264,17 @@ _KINDS = {"point": ("points", "p"), "decision": ("decisions", "d"), "action": ("
 _KINDS["question"] = ("questions", "q")
 
 
-def apply_ops(board: CopilotBoard | None, ops: list[dict], agenda_size: int = 0) -> CopilotBoard:
+def apply_ops(
+    board: CopilotBoard | None,
+    ops: list[dict],
+    agenda_size: int = 0,
+    sections: list[str] | None = None,
+) -> CopilotBoard:
     """`board` with `ops` applied (a copy). Ops naming unknown ids, with no text, or repeating
-    an item the board has (`same_item`, same kind, same topic) are skipped."""
+    an item the board has (`same_item`, same kind, same topic) are skipped. A point's section
+    is kept only when it is one of `sections` (any case)."""
     w = _Board(board)
+    allowed = {s.casefold(): s for s in clean_names(sections)}
     for op in ops:
         kind = str(op.get("op") or "").strip().lower()
         at = parse_seconds(op.get("at"))
@@ -238,7 +299,21 @@ def apply_ops(board: CopilotBoard | None, ops: list[dict], agenda_size: int = 0)
             if any(same_item(x.text, text) for x in items):
                 continue
             owner = _owner(op.get("owner")) if kind == "action" else None
-            items.append(BoardItem(id=w.next(prefix), text=text, at=at, owner=owner))
+            section = allowed.get(_clean(op.get("section")).casefold(), "")
+            if kind != "point":
+                section = ""
+            items.append(
+                BoardItem(id=w.next(prefix), text=text, at=at, owner=owner, section=section)
+            )
+        elif kind == "seen":
+            ref = _clean(op.get("watch") or op.get("id"))
+            item = next((x for x in w.b.watch if x.id == ref), None)
+            if item is not None and item.seen_at is None:
+                thread = w.thread(op.get("topic") or op.get("thread")) if w.b.threads else None
+                started = thread.started_at if thread is not None else None
+                item.seen_at = at if at is not None else (started or 0.0)
+                item.note = text
+                item.thread = thread.id if thread is not None else None
         elif kind == "answer" and text:
             found = w.item(op.get("question") or op.get("id"))
             if found is not None and found[2].id.startswith("q") and not found[2].answer:
@@ -298,7 +373,7 @@ def note_items(board: CopilotBoard) -> list[tuple[str, str, str | None, str]]:
     out: list[tuple[str, str, str | None, str]] = []
     for t in board.threads:
         out.append(("topic", t.title, None, t.id))
-        out += [("summary", p.text, None, t.id) for p in t.points]
+        out += [("summary", _point(p), None, t.id) for p in t.points]
         out += [("decision", d.text, None, t.id) for d in t.decisions]
         out += [("action", a.text, a.owner, t.id) for a in t.actions]
         for q in t.questions:
@@ -308,7 +383,19 @@ def note_items(board: CopilotBoard) -> list[tuple[str, str, str | None, str]]:
     if board.parked:
         out.append(("topic", "Parked", None, "parked"))
         out += [("summary", k.text, None, "parked") for k in board.parked]
+    seen = [x for x in board.watch if x.seen_at is not None]
+    if seen:  # only once they came up: a notes line is written once and never changed
+        out.append(("topic", "Watch for", None, "watch"))
+        out += [("summary", _watched(x), None, "watch") for x in seen]
     return out
+
+
+def _point(p: BoardItem) -> str:
+    return f"{p.section}: {p.text}" if p.section else p.text
+
+
+def _watched(x: WatchItem) -> str:
+    return f"{x.text} (came up at {mmss(x.seen_at)})" + (f": {x.note}" if x.note else "")
 
 
 def hint(board: CopilotBoard) -> str:
@@ -318,7 +405,7 @@ def hint(board: CopilotBoard) -> str:
     for t in board.threads:
         when = f"[{mmss(t.started_at)}] " if t.started_at is not None else ""
         lines.append(f"- {when}{t.title}")
-        lines += [f"  - {p.text}" for p in t.points]
+        lines += [f"  - {_point(p)}" for p in t.points]
         lines += [f"  - Decided: {d.text}" for d in t.decisions]
         lines += ["  - To do: " + a.text + (f" ({a.owner})" if a.owner else "") for a in t.actions]
         for q in t.questions:
@@ -327,6 +414,14 @@ def hint(board: CopilotBoard) -> str:
             )
     if board.parked:
         lines.append("- Parked for later: " + "; ".join(k.text for k in board.parked))
+    if board.watch:
+        lines.append(
+            "- Watched for (this kind of meeting asks for them): "
+            + "; ".join(
+                _watched(x) if x.seen_at is not None else f"{x.text} (never came up)"
+                for x in board.watch
+            )
+        )
     if not lines:
         return ""
     return (

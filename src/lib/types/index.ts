@@ -149,6 +149,7 @@ export type CopilotNotes = S['CopilotNotes'];
 export type CopilotBoard = S['CopilotBoard'];
 export type BoardThread = S['BoardThread'];
 export type BoardItem = S['BoardItem'];
+export type WatchItem = S['WatchItem'];
 export type SessionUsage = S['SessionUsage'];
 export type StorageReport = S['StorageReport'];
 export type BackupStatus = S['BackupStatus'];
