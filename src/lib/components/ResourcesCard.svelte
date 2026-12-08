@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { focusOnMount } from '$lib/app/focus.js';
-	import { addLink, assetFileUrl, attachAsset, detachAsset, listAssets, uploadAsset } from '$lib/api/backend.js';
+	import { addLink, attachAsset, detachAsset, listAssets, setAssetContext, uploadAsset } from '$lib/api/backend.js';
+	import { fmtTime, openResource } from '$lib/app/resources.js';
+	import { playerState } from '$lib/stores/player.svelte.js';
 	import { sessionState } from '$lib/stores/session.svelte.js';
 	import { toastState } from '$lib/stores/toast.svelte.js';
-	import type { Asset, LibraryAsset } from '$lib/types/index.js';
+	import type { Asset, LibraryAsset, ResourceMention } from '$lib/types/index.js';
 
 	// Links and files for this meeting. They come from a library shared by every meeting, so
-	// what was shared in an earlier one can be attached again. The summary reads them.
+	// what was shared in an earlier one can be attached again. Each can say what it is for in
+	// this meeting (its context); the summary reads them and links them where they come up.
 	let { compact = false }: { compact?: boolean } = $props();
 
 	const session = $derived(sessionState.activeSession);
@@ -51,14 +54,35 @@
 		input.click();
 	}
 
-	async function open(asset: Asset) {
-		const href = asset.kind === 'link' && asset.url ? asset.url : assetFileUrl(asset.id);
-		try {
-			const { invoke } = await import('@tauri-apps/api/core');
-			await invoke('plugin:shell|open', { path: href });
-		} catch {
-			window.open(href, '_blank', 'noopener,noreferrer');
-		}
+	const open = (asset: Asset) => openResource(asset);
+
+	// Editing one resource's context in place.
+	let editing = $state<string | null>(null);
+	let draft = $state('');
+
+	function startEdit(asset: Asset) {
+		editing = asset.id;
+		draft = asset.context;
+	}
+
+	function saveContext(asset: Asset) {
+		if (editing !== asset.id) return; // Enter saved it; the blur that follows is a no-op
+		const text = draft.trim();
+		editing = null;
+		if (!session || text === asset.context) return;
+		run(() => setAssetContext(session.id, asset.id, text));
+	}
+
+	// Where the summary says each resource came up.
+	const mentions = $derived(
+		new Map<string, ResourceMention>((session?.summary_data?.resource_mentions ?? []).map((m) => [m.asset_id, m]))
+	);
+
+	function showMoment(seconds: number) {
+		if (!session) return;
+		const idx = session.transcript.findIndex((seg) => seg.start >= seconds - 0.01);
+		sessionState.pendingOpen = { sessionId: session.id, idx: idx < 0 ? null : idx };
+		if (playerState.available) playerState.seek(seconds, false);
 	}
 
 	async function search() {
@@ -86,23 +110,58 @@
 		{#if items.length}
 			<ul class="space-y-1 text-sm">
 				{#each items as asset (asset.id)}
-					<li class="group flex items-center gap-2">
-						<span aria-hidden="true">{asset.kind === 'link' ? '🔗' : '📄'}</span>
-						<button onclick={() => open(asset)} class="truncate text-left text-gray-200 hover:text-white hover:underline" title={asset.url ?? asset.filename ?? ''}>
-							{asset.title}
-						</button>
-						{#if asset.source === 'calendar'}<span class="text-[10px] text-gray-500">from the invite</span>{/if}
-						<button
-							onclick={() => run(() => detachAsset(session.id, asset.id))}
-							disabled={busy}
-							class="ml-auto opacity-0 group-hover:opacity-100 px-1 text-gray-500 hover:text-gray-200"
-							aria-label={`Take ${asset.title} off this meeting`}
-						>✕</button>
+					{@const m = mentions.get(asset.id)}
+					<li class="group">
+						<div class="flex items-center gap-2">
+							<span aria-hidden="true">{asset.kind === 'link' ? '🔗' : '📄'}</span>
+							<button onclick={() => open(asset)} class="truncate text-left text-gray-200 hover:text-white hover:underline" title={asset.url ?? asset.filename ?? ''}>
+								{asset.title}
+							</button>
+							{#if asset.source === 'calendar'}<span class="text-[10px] text-gray-500">from the invite</span>{/if}
+							<span class="ml-auto flex shrink-0 items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+								{#if editing !== asset.id}
+									<button onclick={() => startEdit(asset)} disabled={busy} class="px-1 text-xs text-gray-500 hover:text-gray-200">
+										{asset.context ? 'Edit context' : 'Add context'}
+									</button>
+								{/if}
+								<button
+									onclick={() => run(() => detachAsset(session.id, asset.id))}
+									disabled={busy}
+									class="px-1 text-gray-500 hover:text-gray-200"
+									aria-label={`Take ${asset.title} off this meeting`}
+								>✕</button>
+							</span>
+						</div>
+						{#if editing === asset.id}
+							<input
+								use:focusOnMount
+								bind:value={draft}
+								onkeydown={(e) => {
+									if (e.key === 'Enter') saveContext(asset);
+									else if (e.key === 'Escape') {
+										e.stopPropagation();
+										editing = null;
+									}
+								}}
+								onblur={() => saveContext(asset)}
+								maxlength={2000}
+								aria-label={`What ${asset.title} is for in this meeting`}
+								placeholder="What is it for here? “The deck Sam presents”, “the ticket for the login bug”"
+								class="mt-1 ml-6 w-[calc(100%-1.5rem)] bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200"
+							/>
+						{:else if asset.context}
+							<p class="ml-6 text-xs text-gray-400">{asset.context}</p>
+						{/if}
+						{#if m}
+							<p class="ml-6 text-[11px] text-gray-500">
+								Came up{#if m.at != null}&nbsp;<button onclick={() => showMoment(m.at!)} class="font-mono text-blue-400 hover:text-blue-300" title="Show where it came up in the transcript">{fmtTime(m.at)}</button>{/if}{#if m.note}: {m.note}{/if}
+							</p>
+						{/if}
 					</li>
 				{/each}
 			</ul>
 		{:else}
-			<p class="text-xs text-gray-500">Docs, decks and tickets for this meeting. The summary reads them for context and names.</p>
+			<p class="text-xs text-gray-500">Docs, decks and tickets for this meeting. Say what each is for, and the summary links it where it comes up.</p>
 		{/if}
 		<div class="flex gap-2">
 			<input

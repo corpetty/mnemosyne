@@ -328,6 +328,7 @@ def build_content(
         redaction.text,
     )
     data = session.summary_data
+    from .assets import unlink_resources
 
     content: dict[str, Any] = {
         "title": text(_clean(sel.title) or session.name),
@@ -335,7 +336,10 @@ def build_content(
         "duration_seconds": (
             round(max(s.end for s in session.transcript), 1) if session.transcript else None
         ),
-        "summary": text(session.summary) if sel.summary else "",
+        # Links to the meeting's resources stay behind: readers get their titles.
+        "summary": text(unlink_resources(session.summary or "", session.assets))
+        if sel.summary
+        else "",
         "decisions": [],
         "questions": [],
         "action_items": [],

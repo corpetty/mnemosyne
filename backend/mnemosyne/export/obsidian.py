@@ -76,8 +76,13 @@ class ObsidianExporter:
         # (sha, ext) -> the file name in attachments/ of an image of the notes that the export
         # wrote there (api/routes/export.py `_images`); None: images are `[image: caption]`.
         self.image_file = image_file
+        # asset id -> its copy's name in attachments/ (api/routes/export.py `_resources`): the
+        # summary's links to files point there (services/assets.py `vault_body`).
+        self.resource_files: dict[str, str] = {}
 
     def render(self, session: Session, resources: list[str] | None = None) -> str:
+        from ..services.assets import vault_body
+
         transcript = session.transcript
         if self.redact:
             from ..summarization.privacy import redact_transcript
@@ -97,7 +102,7 @@ class ObsidianExporter:
             date=session.created_at,
             participants=session.participants,
             transcript_segments=[seg.model_dump() for seg in transcript],
-            summary=session.summary,
+            summary=vault_body(session.summary or "", self.resource_files),
             # Without the backend's sections (the summary is rendered from summary_data);
             # a session not read by repo.get has none worked out: its notes as they are.
             notes=session.notes if session.own_notes is None else session.own_notes,

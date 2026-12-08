@@ -18,6 +18,7 @@ from ..models.session import (
     Chapter,
     ClientFact,
     ClientFactKind,
+    ResourceMention,
     SectionEntry,
     SummaryData,
     SummarySection,
@@ -234,6 +235,11 @@ def part_payload(part: int, start: str, end: str, summary: str, data: SummaryDat
         "open_questions": _with_at(data.open_questions, data.question_at),
         "chapters": [{"start": mmss(c.start), "title": c.title} for c in data.chapters],
     }
+    if data.resource_mentions:  # still labels (R1...) at this point
+        payload["resources"] = [
+            {"ref": m.asset_id, "at": _mmss_or_none(m.at), "note": m.note}
+            for m in data.resource_mentions
+        ]
     if data.client_facts:
         payload["client_facts"] = [
             {"kind": f.kind, "text": f.text, "at": _mmss_or_none(f.at)} for f in data.client_facts
@@ -535,6 +541,31 @@ def _chapters(value) -> list[Chapter]:
     return sorted(out.values(), key=lambda c: c.start)
 
 
+def _resource_mentions(value) -> list[ResourceMention]:
+    """The model's "resources": labels (R1...) kept in `asset_id`; the pipeline resolves them
+    to the meeting's assets (services/assets.py `resolve_mentions`)."""
+    out: list[ResourceMention] = []
+    if not isinstance(value, list):
+        return out
+    for v in value:
+        if isinstance(v, str):
+            v = {"ref": v}
+        if not isinstance(v, dict):
+            continue
+        ref = v.get("ref") or v.get("label") or v.get("id")
+        if not isinstance(ref, str) or not re.fullmatch(r"\[?R\d{1,3}\]?", ref.strip(), re.I):
+            continue
+        note = v.get("note") or v.get("why") or ""
+        out.append(
+            ResourceMention(
+                asset_id=ref.strip().strip("[]").upper(),
+                at=parse_seconds(v.get("at")),
+                note=" ".join(note.split())[:160] if isinstance(note, str) else "",
+            )
+        )
+    return out
+
+
 def snap_chapters(chapters: list[Chapter], starts: list[float]) -> list[Chapter]:
     """Move each chapter to the nearest line start; drop chapters past the end and
     duplicates that land on the same line."""
@@ -562,6 +593,8 @@ def snap_item_times(data: SummaryData, starts: list[float], tolerance: float = 2
 
     data.decision_at = [snap(t) for t in data.decision_at]
     data.question_at = [snap(t) for t in data.question_at]
+    for m in data.resource_mentions:
+        m.at = snap(m.at)
     for item in data.action_items:
         item.at = snap(item.at)
     for fact in data.client_facts:
@@ -599,6 +632,7 @@ def parse_summary_response(
         question_at=question_at,
         chapters=_chapters(obj.get("chapters")),
         client_facts=_client_facts(obj.get("client_facts")),
+        resource_mentions=_resource_mentions(obj.get("resources")),
         sections=parse_sections(obj.get("sections"), sections),
     )
     return summary.strip(), data

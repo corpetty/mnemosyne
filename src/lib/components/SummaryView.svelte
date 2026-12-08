@@ -16,6 +16,7 @@
 	import { uiState } from '$lib/stores/ui.svelte.js';
 	import { playerState } from '$lib/stores/player.svelte.js';
 	import Markdown from './Markdown.svelte';
+	import { openResource, RESOURCE_ANCHOR, resourceForAnchor } from '$lib/app/resources.js';
 	import { sectionEmpty, sectionMarkdown } from '$lib/app/meetingTypes.js';
 	import ExternalNotesCard from './ExternalNotesCard.svelte';
 	import SummaryEditor from './SummaryEditor.svelte';
@@ -242,6 +243,14 @@
 		return m >= 60
 			? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 			: `${m}:${String(s).padStart(2, '0')}`;
+	}
+
+	/** The summary links a file resource as `#resource-<id>` (services/assets.py). */
+	function openSummaryAnchor(anchor: string) {
+		const session = sessionState.activeSession;
+		const asset = session ? resourceForAnchor(anchor, session.assets) : undefined;
+		if (asset) openResource(asset);
+		else if (anchor.startsWith(RESOURCE_ANCHOR)) toastState.error('That resource is not attached to this meeting (or not on this computer)');
 	}
 
 	/** Jump to the transcript line at `start` (a chapter, or where a summary item came up). */
@@ -646,7 +655,7 @@
 				<SummaryVersions sessionId={sessionState.activeSession.id} canRestore={mine} onclose={() => (showVersions = false)} />
 			{/if}
 			<div bind:this={summaryCard} class="relative bg-gray-900 border border-gray-700 rounded-lg p-4">
-				<div bind:this={summaryText}><Markdown text={sessionState.activeSession.summary} /></div>
+				<div bind:this={summaryText}><Markdown text={sessionState.activeSession.summary} onAnchor={openSummaryAnchor} /></div>
 				{#if selectionAnchor}
 					<button
 						onmousedown={(e) => e.preventDefault()}

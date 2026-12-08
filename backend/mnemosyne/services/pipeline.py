@@ -570,6 +570,12 @@ def summarize_session(
             history.log(app, session_id, "summarize_failed", provider=prov, error=str(e))
             raise
         result["data"].source_hash = transcript_hash(session.transcript)
+        # The model cites resources as [R1]: links in the body, mentions by asset id.
+        from .assets import link_citations, resolve_mentions
+
+        result["summary"] = link_citations(result["summary"], session.assets)
+        mentions = resolve_mentions(result["data"].resource_mentions, session.assets)
+        result["data"].resource_mentions = mentions
         hints = None
         if offers:  # before the merge below replaces the items; matched by text afterwards
             from .task_links import hints_from_items
@@ -584,6 +590,8 @@ def summarize_session(
                 item.at = None
             for fact in data.client_facts:
                 fact.at = None
+            for m in data.resource_mentions:
+                m.at = None
         # To-dos the copilot heard that the summary missed; then keep done flags and issue
         # links of items that survive a re-summarize.
         add_live_todos(
@@ -620,6 +628,8 @@ def summarize_session(
             current = app.sessions.get_session(session_id)
             carry_over(current.summary_data if current else None, result["data"])
             ensure_ids(result["data"])
+        # Not a block of the summary document: the newest summary's mentions, as they are.
+        result["data"].resource_mentions = mentions
         app.sessions.set_summary(session_id, result["summary"], result["data"])
         # Items that repeat an open task of an earlier meeting join it (services/task_links.py).
         from .summary_edit import link_quietly

@@ -132,6 +132,7 @@ def _resources(ctx: AppContext, session, exporter: ObsidianExporter) -> list[str
                 with plaintext(file_path(ctx, relative), ctx.file_key) as plain:
                     shutil.copyfile(plain, target)
             out.append(f"[[{name}|{asset.title}]]")
+            exporter.resource_files[asset.id] = name
         except Exception:
             logger.warning("Could not copy resource %s to the vault", asset.id, exc_info=True)
     return out

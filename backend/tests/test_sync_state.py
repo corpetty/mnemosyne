@@ -533,3 +533,18 @@ def test_an_older_peers_document_never_wipes_the_other_spaces(repo, other):
         "pyannote": {"Ann": [9.0, 9.0]},  # replaced, as before
         "wespeaker-r34": {"Ann": [0.7, 0.8], "Cy": [0.9, 1.0]},  # kept
     }
+
+
+def test_a_resources_context_travels_and_an_older_peer_keeps_it(repo, other):
+    sid = _meeting(repo)
+    repo.set_asset_context(sid, "lnk1", "The spec we agreed on")
+    doc = export_session(repo, sid, "dev-a")
+    assert {a.id: a.context for a in doc.assets}["lnk1"] == "The spec we agreed on"
+    write_session(other, doc, local_device_id="dev-b", vv=doc.vv, bump=False)
+    assert {a.id: a.context for a in other.get(sid).assets}["lnk1"] == "The spec we agreed on"
+    # An older peer sends no context: ours stays.
+    older = doc.model_copy(
+        update={"assets": [a.model_copy(update={"context": None}) for a in doc.assets]}
+    )
+    write_session(other, older, local_device_id="dev-b", vv=doc.vv, bump=False)
+    assert {a.id: a.context for a in other.get(sid).assets}["lnk1"] == "The spec we agreed on"
