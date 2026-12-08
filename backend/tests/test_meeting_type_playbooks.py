@@ -198,7 +198,7 @@ def test_sections_are_asked_for_and_parsed():
     assert nxt.text == "- Plan Q1\n- Hire" and nxt.title == "Next"
     # Left out or no JSON: every section is there, empty.
     _, empty = parse_summary_response(_reply(), sections=SECTIONS)
-    assert [s.key for s in empty.sections] == ["wins", "updates", "score", "next"]
+    assert [s.id for s in empty.sections] == ["wins", "updates", "score", "next"]
     assert not any(s.entries or s.text for s in empty.sections)
     assert len(parse_summary_response("plain text", sections=SECTIONS)[1].sections) == 4
     assert parse_summary_response(_reply(sections={"wins": ["x"]}))[1].sections == []
@@ -236,21 +236,21 @@ def test_sections_leave_old_record_digests_alone():
 def _with_sections():
     return SummaryData(
         sections=[
-            SummarySection(key="wins", title="Wins", entries=[SectionEntry(text="Shipped")]),
+            SummarySection(id="wins", title="Wins", entries=[SectionEntry(text="Shipped")]),
             SummarySection(
-                key="u",
+                id="u",
                 title="Updates",
                 kind="per_person",
                 entries=[SectionEntry(label="Ana", items=["Did X"])],
             ),
             SummarySection(
-                key="s",
+                id="s",
                 title="Decisions",  # a heading the vault read-back owns
                 kind="scorecard",
                 entries=[SectionEntry(label="Clarity", score="4", text="a|b")],
             ),
-            SummarySection(key="t", title="Since last time", kind="text", text="- Runbook done"),
-            SummarySection(key="e", title="Empty"),
+            SummarySection(id="t", title="Since last time", kind="text", text="- Runbook done"),
+            SummarySection(id="e", title="Empty"),
         ]
     )
 
@@ -298,7 +298,7 @@ def test_summary_with_sections_and_series_memory(client, ctx, fake_provider, tra
     assert "Close the old ticket" not in system  # done
     assert '"since_last": "<markdown' in system
     data = client.get(f"/api/sessions/{sid}").json()["summary_data"]
-    assert [(s["key"], s["title"]) for s in data["sections"]] == [
+    assert [(s["id"], s["title"]) for s in data["sections"]] == [
         ("wins", "Wins"),
         ("since_last", "Since last time"),
     ]

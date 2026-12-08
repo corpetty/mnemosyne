@@ -239,7 +239,7 @@ def part_payload(part: int, start: str, end: str, summary: str, data: SummaryDat
             {"kind": f.kind, "text": f.text, "at": _mmss_or_none(f.at)} for f in data.client_facts
         ]
     if data.sections:
-        payload["sections"] = {sec.key: section_value(sec) for sec in data.sections}
+        payload["sections"] = {sec.id: section_value(sec) for sec in data.sections}
     return payload
 
 
@@ -260,7 +260,7 @@ def _one_line(value) -> str:
 
 def parse_section(spec: TypeSection, value) -> SummarySection:
     """A section from the model's JSON; anything not in the expected shape is dropped."""
-    out = SummarySection(key=spec.key, title=spec.title, kind=spec.kind)
+    out = SummarySection(id=spec.key, title=spec.title, kind=spec.kind)
     if spec.kind == "text":
         if isinstance(value, list):
             value = "\n".join(f"- {v}" for v in _str_list(value))

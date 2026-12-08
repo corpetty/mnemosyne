@@ -764,7 +764,7 @@
 							</ul>
 						</section>
 					{/if}
-					{#each (data.sections ?? []).filter((x) => !sectionEmpty(x)) as sec (sec.key)}
+					{#each (data.sections ?? []).filter((x) => !sectionEmpty(x)) as sec (sec.id)}
 						<!-- The meeting type's sections (backend services/meeting_types.py). -->
 						<section class="bg-gray-900 border border-gray-700 rounded-lg p-3 md:col-span-2" aria-label={sec.title}>
 							<h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2" title="From the meeting type; made again, not merged, when the summary is">{sec.title}</h4>

@@ -195,10 +195,11 @@ class SectionEntry(ApiModel):
 
 class SummarySection(ApiModel):
     """A part of the summary its meeting type asked for (MeetingType.sections), or "Since last
-    time" (series memory, key `since_last`). Replaced, not merged, when the summary is made
-    again."""
+    time" (series memory, id `since_last`). Replaced, not merged, when the summary is made
+    again. `id` is the type's section key (named `id`: a shared meeting carries no field with
+    "key" in its name, test_shared_meeting.py)."""
 
-    key: str
+    id: str
     title: str
     kind: SectionKind = "list"
     text: str = ""  # a text section's markdown
