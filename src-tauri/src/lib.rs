@@ -25,6 +25,7 @@ mod frames;
 pub mod keychain;
 mod remote;
 mod shell_prefs;
+mod virtual_mic;
 
 use shell_prefs::ShellPrefsState;
 
@@ -911,7 +912,8 @@ fn restart_backend(app: AppHandle) {
 // ---- tray, single instance, remote control -----------------------------------
 
 /// Recording actions the UI performs when asked by the tray or a second launch
-/// (`mnemosyne --toggle|--start|--stop`, meant to be bound to a desktop shortcut
+/// (`mnemosyne --toggle|--start|--stop`; `--mic on|off|toggle` is the shell's own, virtual_mic.rs;
+/// meant to be bound to a desktop shortcut
 /// because Wayland does not let apps grab global keys).
 const ACTION_EVENT: &str = "tray-action";
 
@@ -1155,9 +1157,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     // The window stopped repainting (frames.rs): a new X window, without a restart.
     #[cfg(target_os = "linux")]
     let redraw = MenuItem::with_id(app, "redraw", "Redraw window", true, None::<&str>)?;
+    // The echo-cancelled mic other apps use (virtual_mic.rs); its state once the backend answers.
+    #[cfg(target_os = "linux")]
+    let virtual_mic = MenuItem::with_id(app, "virtual-mic", "Virtual mic", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let mut items: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = vec![&toggle, &mark, &show];
+    #[cfg(target_os = "linux")]
+    items.push(&virtual_mic);
     #[cfg(target_os = "linux")]
     items.push(&redraw);
     items.push(&separator);
@@ -1176,6 +1183,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             "show" => show_main_window(app),
             #[cfg(target_os = "linux")]
             "redraw" => frames::redraw(app),
+            "virtual-mic" => virtual_mic::spawn(app, virtual_mic::Want::Toggle, 0),
             "quit" => quit_or_ask(app),
             _ => {}
         });
@@ -1184,6 +1192,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     builder.build(app)?;
     app.manage(TrayState { toggle, mark });
+    #[cfg(target_os = "linux")]
+    {
+        app.manage(virtual_mic::TrayItem(virtual_mic));
+        virtual_mic::refresh_when_up(app);
+    }
     Ok(())
 }
 
@@ -1208,6 +1221,11 @@ pub fn run() {
             if argv.iter().any(|a| a == "--redraw") {
                 info!("Redraw requested by a second launch");
                 frames::redraw(app);
+                return;
+            }
+            if let Some(want) = virtual_mic::from_args(argv.iter()) {
+                info!("Virtual mic {want:?} requested by a second launch");
+                virtual_mic::spawn(app, want, 0);
                 return;
             }
             match action_from_args(argv.iter()) {
@@ -1267,7 +1285,8 @@ pub fn run() {
             remote::remote_forget,
             start_gpu_install,
             shell_prefs::shell_prefs,
-            shell_prefs::set_close_to_tray
+            shell_prefs::set_close_to_tray,
+            virtual_mic::set_virtual_mic_state
         ])
         .setup(|app| {
             app.handle().plugin(
@@ -1311,6 +1330,11 @@ pub fn run() {
                 warn!("System tray unavailable: {e}");
             } else {
                 app.state::<ShellPrefsState>().tray.store(true, Ordering::Relaxed);
+            }
+
+            // `mnemosyne --mic on|off` on the first launch: once the backend is up.
+            if let Some(want) = virtual_mic::from_args(std::env::args().skip(1)) {
+                virtual_mic::spawn(app.handle(), want, 300);
             }
 
             let handle = app.handle().clone();

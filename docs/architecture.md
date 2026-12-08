@@ -268,6 +268,15 @@ DeepFilterNet's LADSPA plugin (`audio/noise_suppression.py`, downloaded once int
 mic -> WebRTC AEC (mono, WebRTC's own noise suppression off, source `mnemosyne_aec_raw`) ->
 DeepFilterNet -> `mnemosyne_aec_source`. Its capture side is passive, so PipeWire suspends the chain
 while nobody records from the source. Frames it hears only noise in come out as digital silence.
+
+Settings > Recording > Virtual microphone (components/VirtualMicCard.svelte) manages it; the Recording
+tab's device picker only shows a status line. With `virtual_mic_default` the visible source is made
+PipeWire's default source (`wpctl set-default`) while it runs and the default from before is set back
+at stop or backend exit (a crash leaves WirePlumber's remembered default on our source, skipped while
+it is gone). Without a chosen mic the canceller's capture side is then pinned to that previous default,
+since following the default would make it hear itself. The tray's "Virtual mic" item and
+`mnemosyne --mic on|off|toggle` (src-tauri/src/virtual_mic.rs) call `/api/audio/virtual-mic`, which is
+in auth.py `LOCAL_PATHS` because the shell has no token.
 The plugin aborts its process when it falls a second behind; in its own child that never touches
 the canceller or a recording of `mnemosyne_aec_raw`, and a plain copy (filter-chain's builtin
 `copy`) takes `mnemosyne_aec_source` over (`EchoCancelManager._watch`).

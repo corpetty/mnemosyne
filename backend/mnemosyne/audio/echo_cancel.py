@@ -18,6 +18,12 @@ being recorded (the capture sidecar's `--voice-processing`, audio/coreaudio.py).
 only means the next recordings of a microphone go through it; there is no process, no separate
 source, no microphone to pick and no noise suppressor behind it (voice processing turns noise
 down by itself).
+
+"Make it the default microphone" (`virtual_mic_default`): while the visible source runs it is
+PipeWire's default source (`wpctl set-default`), so apps that just use "the default mic" get it;
+the default from before comes back when it stops or the backend exits. The canceller must then
+never follow the default (it would feed on itself): without a chosen mic, its capture side is
+pinned to the default source from before we took it over.
 """
 
 from __future__ import annotations
@@ -97,6 +103,49 @@ def chain_command(denoise: Denoise | None) -> str:
     return filter_chain_command(denoise, RAW_SOURCE_NODE, SOURCE_NODE)
 
 
+def default_source_name() -> str | None:
+    """node.name of PipeWire's default source right now (WirePlumber's choice), or None."""
+    if shutil.which("wpctl") is None:
+        return None
+    try:
+        result = subprocess.run(
+            ["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.debug("wpctl inspect failed", exc_info=True)
+        return None
+    if result.returncode != 0:
+        return None
+    match = re.search(r'\bnode\.name = "([^"]+)"', result.stdout)
+    return match.group(1) if match else None
+
+
+def set_default_source(node_id: int) -> bool:
+    """Make a node PipeWire's default source (WirePlumber remembers it by name)."""
+    if shutil.which("wpctl") is None:
+        return False
+    try:
+        result = subprocess.run(
+            ["wpctl", "set-default", str(int(node_id))],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.warning("wpctl set-default failed", exc_info=True)
+        return False
+    if result.returncode != 0:
+        logger.warning("wpctl set-default %s: %s", node_id, result.stderr.strip())
+    return result.returncode == 0
+
+
+def _ours(node_name: str | None) -> bool:
+    return bool(node_name) and node_name.startswith("mnemosyne_aec")
+
+
 @dataclass
 class EchoCancelStatus:
     supported: bool
@@ -107,6 +156,14 @@ class EchoCancelStatus:
     denoise: Denoise | None = None  # the noise suppressor it runs with, if any
     # Noise suppression was asked for and did not start (the canceller runs without it).
     denoise_error: str | None = None
+    # node.name the canceller hears: the chosen mic, the pinned default, or the default now.
+    listening_to: str | None = None
+    # The visible source is PipeWire's default source (virtual_mic_default).
+    is_default: bool = False
+    # The default from before, given back when the source stops.
+    previous_default: str | None = None
+    # It was asked to be the default and could not be.
+    default_error: str | None = None
 
 
 class EchoCancelManager:
@@ -126,6 +183,14 @@ class EchoCancelManager:
         # read, so a crashed noise suppressor never touches them).
         self.raw_source = False
         self._watch_task: asyncio.Task | None = None
+        # What the running module's capture side is pinned to: `mic`, or with make_default and
+        # no mic the default source from before (None: it follows the default source).
+        self.capture_mic: str | None = None
+        # virtual_mic_default as the running source was started with it.
+        self.make_default = False
+        self.is_default = False
+        self.previous_default: str | None = None  # to give back when it stops
+        self.default_error: str | None = None
 
     # ---- capability ----------------------------------------------------
 
@@ -152,15 +217,19 @@ class EchoCancelManager:
         return self._proc is not None and self._proc.returncode is None
 
     async def start(
-        self, mic: str | None = None, denoise: Denoise | None = None
+        self, mic: str | None = None, denoise: Denoise | None = None, make_default: bool = False
     ) -> EchoCancelStatus:
         """Load the module capturing from `mic` (a node.name; None = the default source), with
         DeepFilterNet behind it when `denoise` is given. Already running otherwise: restart it.
         When the noise suppressor does not come up, a plain copy of the canceller's audio is
         the visible source instead.
 
+        With `make_default` the visible source becomes PipeWire's default source while it runs
+        (the default from before comes back at stop()). Turning only that on or off changes the
+        default without a restart when the capture side is already pinned.
+
         On a Mac: microphones are recorded through voice processing from the next recording on
-        (`mic` and `denoise` do not apply)."""
+        (`mic`, `denoise` and `make_default` do not apply)."""
         if sys.platform == "darwin":
             return self._start_mac()
         mic = valid_mic(mic)
@@ -169,16 +238,44 @@ class EchoCancelManager:
             return EchoCancelStatus(False, reason, False, None)
         if self.active:
             if mic == self.mic and denoise == self.denoise:
-                return await self.status()
+                if make_default == self.make_default:
+                    return await self.status()
+                if not make_default:
+                    self.make_default = False
+                    await self._release_default()
+                    return await self.status()
+                if self.capture_mic is not None:  # pinned already: no restart needed
+                    self.make_default = True
+                    await self._claim_default(None)
+                    return await self.status()
             await self.stop()
         self.mic, self.denoise, self.denoise_error = mic, denoise, None
+        self.make_default, self.default_error, self.previous_default = make_default, None, None
+        pin = mic
+        if make_default:
+            # Read before our source exists: a default left on ours by a crash is not one.
+            now = await asyncio.to_thread(default_source_name)
+            self.previous_default = None if _ours(now) else now
+            if pin is None:
+                try:
+                    pin = valid_mic(self.previous_default)
+                except ValueError:
+                    pin = None
+        st = await self._start_linux(pin, denoise)
+        if st.active and make_default:
+            await self._claim_default(st.source_node_id)
+            return await self.status()
+        return st
+
+    async def _start_linux(self, pin: str | None, denoise: Denoise | None) -> EchoCancelStatus:
+        mic = self.mic
         if denoise is None:
-            return await self._load(mic)
-        st = await self._load(mic, denoise)
+            return await self._load(pin)
+        st = await self._load(pin, denoise)
         if not st.active:  # the mono canceller did not come up: try it as it always ran
             logger.warning("Echo cancellation for noise suppression did not start; plain")
             self.denoise_error = "The noise suppressor did not start"
-            st = await self._load(mic)
+            st = await self._load(pin)
             st.denoise_error = self.denoise_error if st.active else None
             return st
         node = await self._load_chain(denoise)
@@ -193,6 +290,48 @@ class EchoCancelManager:
         assert self._chain is not None
         self._watch_task = asyncio.create_task(self._watch(self._chain))
         return EchoCancelStatus(True, None, True, node, mic, denoise)
+
+    # ---- the default microphone ----------------------------------------------
+
+    async def _claim_default(self, node: int | None) -> None:
+        """Make the visible source the default source, remembering the one before."""
+        if self.capture_mic is None:
+            # Following the default, the canceller would hear itself.
+            self.default_error = "Could not tell which microphone is the default now"
+            logger.warning("Not making the echo-cancelled mic the default: %s", self.default_error)
+            return
+        if node is None:
+            node = await asyncio.to_thread(find_source_node)
+        if node is None:
+            return
+        if self.previous_default is None:
+            now = await asyncio.to_thread(default_source_name)
+            self.previous_default = None if _ours(now) else now
+        if await asyncio.to_thread(set_default_source, node):
+            self.is_default, self.default_error = True, None
+            logger.info(
+                "The echo-cancelled mic is the default source (was %s)", self.previous_default
+            )
+        else:
+            self.is_default = False
+            self.default_error = "wpctl could not change the default microphone"
+            if shutil.which("wpctl") is None:
+                self.default_error = "wpctl not found (WirePlumber tools not installed)"
+
+    async def _release_default(self) -> None:
+        """Give the default source back to the one from before (if it is still there)."""
+        was, previous = self.is_default, self.previous_default
+        self.is_default, self.previous_default, self.default_error = False, None, None
+        if not was or previous is None:
+            return
+        node = await asyncio.to_thread(find_source_node, previous)
+        if node is None:
+            logger.info(
+                "The default source from before (%s) is gone; WirePlumber picks one", previous
+            )
+            return
+        if await asyncio.to_thread(set_default_source, node):
+            logger.info("Default source given back to %s", previous)
 
     def _start_mac(self) -> EchoCancelStatus:
         from . import coreaudio
@@ -226,8 +365,11 @@ class EchoCancelManager:
         self._chain = None
         # What was asked stays in self.denoise: not retried until it changes.
         self.denoise_error = "The noise suppressor stopped (the computer was too busy for it)"
-        if await self._load_chain(None) is None:
+        node = await self._load_chain(None)
+        if node is None:
             logger.warning("The plain copy behind the echo canceller did not start either")
+        elif self.is_default:  # a new node of the same name: make sure it is the default again
+            await asyncio.to_thread(set_default_source, node)
 
     async def _spawn(self, command: str) -> asyncio.subprocess.Process:
         proc = await asyncio.create_subprocess_exec(
@@ -258,10 +400,10 @@ class EchoCancelManager:
             f", DeepFilterNet {denoise.limit_db} dB behind it" if denoise else "",
         )
         self._proc = await self._spawn(load_command(mic=mic, denoise=denoise))
-        self.mic, self.raw_source = mic, denoise is not None
+        self.capture_mic, self.raw_source = mic, denoise is not None
         node = await self._appears(RAW_SOURCE_NODE if denoise else SOURCE_NODE)
         if node is not None:
-            return EchoCancelStatus(True, None, True, node, mic, denoise)
+            return EchoCancelStatus(True, None, True, node, self.mic, denoise)
         await self.stop()
         return EchoCancelStatus(True, "module loaded but no source appeared", False, None)
 
@@ -278,6 +420,9 @@ class EchoCancelManager:
     async def stop(self) -> None:
         if sys.platform == "darwin" or self._mac_on:
             self._set_mac(False)
+        # The default first, so apps move to the real mic before our source goes away.
+        await self._release_default()
+        self.make_default = False
         chain, self._chain = self._chain, None
         proc, self._proc = self._proc, None
         if chain is not None:
@@ -305,6 +450,12 @@ class EchoCancelManager:
             return EchoCancelStatus(ok, reason, ok and self._mac_on, None)
         node = await asyncio.to_thread(find_source_node) if ok else None
         active = self.active and node is not None
+        listening = None
+        if active:
+            listening = self.capture_mic
+            if listening is None:
+                now = await asyncio.to_thread(default_source_name)
+                listening = None if _ours(now) else now
         return EchoCancelStatus(
             ok,
             reason,
@@ -313,6 +464,10 @@ class EchoCancelManager:
             self.mic if active else None,
             self.denoise if active and not self.denoise_error else None,
             self.denoise_error if active else None,
+            listening,
+            active and self.is_default,
+            self.previous_default if active else None,
+            self.default_error if active else None,
         )
 
 

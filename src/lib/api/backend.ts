@@ -793,7 +793,7 @@ export async function getEchoCancel(): Promise<EchoCancelStatus> {
 export async function setEchoCancel(
   enabled: boolean,
   mic?: string,
-  noise?: { noise_suppression?: boolean; noise_suppression_db?: number; noise_suppression_record?: boolean },
+  noise?: { noise_suppression?: boolean; noise_suppression_db?: number; noise_suppression_record?: boolean; make_default?: boolean },
 ): Promise<EchoCancelStatus> {
   if (connectionState.devicesAreLocal) return setLocalEchoCancel(enabled, mic, noise);
   return request('/api/audio/echo-cancel', {

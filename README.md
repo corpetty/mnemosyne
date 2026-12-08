@@ -156,6 +156,10 @@ and performs the action once ready. Recording from the tray or shortcut always s
 with the devices you last selected (remembered across restarts); if none are selected yet, the
 window opens on the Recording tab instead.
 
+The virtual microphone (echo cancelled, optionally denoised, for Zoom, Meet and other apps) is managed
+in Settings → Recording → Virtual microphone, where it can also be made the default microphone while it
+runs. The tray's "Virtual mic" item and `mnemosyne --mic on|off|toggle` turn it on and off.
+
 ### Use your meetings from Claude (MCP)
 
 Mnemosyne ships an MCP server, `mnemosyne-mcp`, with tools to list, search, read and ask across your

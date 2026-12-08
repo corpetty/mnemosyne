@@ -11,6 +11,7 @@
 	import ThisComputer, { type Role } from './ThisComputer.svelte';
 	import StorageSettings from './StorageSettings.svelte';
 	import BackupSettings from './BackupSettings.svelte';
+	import VirtualMicCard from './VirtualMicCard.svelte';
 	import ObsidianExportAll from './ObsidianExportAll.svelte';
 	import MeetingTypesSettings from './MeetingTypesSettings.svelte';
 	import { calendarState } from '$lib/stores/calendar.svelte.js';
@@ -525,6 +526,7 @@
 		<p class="text-gray-500 text-sm">Loading settings...</p>
 	{:else if settings}
 		{#if tab === 'recording'}
+			<VirtualMicCard />
 			<section>
 				<h3 class="text-lg font-semibold text-gray-200 mb-1">Consent</h3>
 				<p class="text-xs text-gray-500 mb-3">

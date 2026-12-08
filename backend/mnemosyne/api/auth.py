@@ -67,7 +67,13 @@ SHARE_PREFIX = "/api/share/"
 # - /api/system/main: the main computer this one uses (services/main_computer.py), set when the
 #   shell's remote access connects and cleared when it disconnects. The route itself also refuses
 #   anything not from the desktop app, whatever token it carries.
-LOCAL_PATHS = {"/api/system/attach", "/api/system", "/api/system/main"}
+# The virtual microphone: the tray's "Virtual mic" item and `mnemosyne --mic on|off`.
+LOCAL_PATHS = {
+    "/api/system/attach",
+    "/api/system",
+    "/api/system/main",
+    "/api/audio/virtual-mic",
+}
 # Where an older link sidecar connected from (before the tunnel listener): still tunnelled.
 TUNNEL_CLIENTS = {"127.0.0.2"}
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]"}

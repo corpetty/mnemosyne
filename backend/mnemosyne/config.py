@@ -176,6 +176,9 @@ class Settings(BaseSettings):
     # unless this is on: on AMI it never lowered Phonon's WER and often raised it (quiet speech
     # cut, noise-only frames zeroed). Other apps (calls) get the denoised mic either way.
     noise_suppression_record: bool = False
+    # While the echo-cancelled mic runs it is PipeWire's default source ("make it the default
+    # microphone"); the default from before comes back when it stops (audio/echo_cancel.py).
+    virtual_mic_default: bool = False
     # Drop mic segments that repeat what came out of the speakers (no headphones).
     echo_dedup: bool = True
     echo_similarity: float = 0.8
