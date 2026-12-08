@@ -776,6 +776,16 @@ on the recording computer, never for a meeting shared with you). `CopilotNotes.a
 added, over all the meeting's recordings: `[{kind, text, owner, n}]` (`n` is the line's ref `cp:<n>`); an item
 the same as one of these is never added again, so a reworded or deleted line stays gone. History:
 `copilot_notes_added` (`count`).
+The copilot board (`copilot_board`, default on; not with provider `local`): the notes also carry `board`
+`{now, threads: [{id, title, started_at, status: active|done, agenda: [n], points, decisions, actions,
+questions}], parked, next_id}`, items `{id, text, at, owner?, answer?, answered_at?}` (services/copilot_board.py).
+The model answers with operations on the board's ids (topic, now, point, decision, action, question, answer,
+park, done, edit, agenda); at most two new topics an update; the flat fields above are the board's
+projection (one summary bullet per topic, open questions = the unanswered ones). Two unreadable replies in a
+row fall back to the flat notes for the rest of the recording, and a recording whose notes are flat stays
+flat. In the notes each topic is a `### <title>` line with its items after it (`added` entries carry
+`thread`; kinds `topic` and `answer`, an `Answered: ` bullet), a later item of a topic goes after that topic's
+last line, and parked subjects go under `### Parked`. Demo mode: `POST /api/demo/copilot/{id}?board=1`.
 POST `{"question": "..."}` queues a `copilot_ask` job answering from the transcript so far (the most
 recent ~14k characters and the notes), result `{question, answer, asked_at}`. Local-only meetings get
 no copilot when the default model is a cloud one.

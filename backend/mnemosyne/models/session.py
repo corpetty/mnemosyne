@@ -85,7 +85,8 @@ class CopilotItem(ApiModel):
     owner: str | None = None
 
 
-CopilotKind = Literal["summary", "decision", "action", "question"]
+# "topic": a board topic's heading line; "answer": a question's answer, under its topic.
+CopilotKind = Literal["summary", "decision", "action", "question", "topic", "answer"]
 
 
 class CopilotAdded(ApiModel):
@@ -96,6 +97,43 @@ class CopilotAdded(ApiModel):
     text: str
     owner: str | None = None  # an action item's
     n: int
+    thread: str = ""  # the board topic it belongs to ("" = none: the flat notes)
+
+
+class BoardItem(ApiModel):
+    """A point, decision, action item, question or parked subject of the copilot board
+    (services/copilot_board.py)."""
+
+    id: str  # p3, d1, a2, q4, k1: its kind's letter and a number unique in the board
+    text: str
+    at: float | None = None  # seconds: where it was said
+    owner: str | None = None  # an action item's
+    answer: str = ""  # a question's, once answered
+    answered_at: float | None = None
+
+
+class BoardThread(ApiModel):
+    """One topic of the meeting, in time order."""
+
+    id: str  # t1, t2...
+    title: str
+    started_at: float | None = None
+    status: Literal["active", "done"] = "active"
+    agenda: list[int] = Field(default_factory=list)  # agenda points (1-based) it covers
+    points: list[BoardItem] = Field(default_factory=list)
+    decisions: list[BoardItem] = Field(default_factory=list)
+    actions: list[BoardItem] = Field(default_factory=list)
+    questions: list[BoardItem] = Field(default_factory=list)
+
+
+class CopilotBoard(ApiModel):
+    """The live copilot's notes as topics (services/copilot_board.py): what is discussed now,
+    the topics so far with their items, and the subjects set aside."""
+
+    now: str | None = None  # the thread being discussed
+    threads: list[BoardThread] = Field(default_factory=list)
+    parked: list[BoardItem] = Field(default_factory=list)
+    next_id: int = 1  # the next item or thread number
 
 
 class CopilotNotes(ApiModel):
@@ -107,6 +145,9 @@ class CopilotNotes(ApiModel):
     action_items: list[CopilotItem] = Field(default_factory=list)
     open_questions: list[str] = Field(default_factory=list)
     agenda_covered: list[int] = Field(default_factory=list)  # agenda points (1-based) discussed
+    # The notes as topics (copilot_board): the lists above are then its projection. None: the
+    # flat notes (a small model, the setting off, or an older version).
+    board: CopilotBoard | None = None
     lines: int = 0  # transcript lines covered
     updated_at: datetime = Field(default_factory=datetime.now)
     # Everything the copilot ever added to this meeting's notes, over all its recordings: an

@@ -151,6 +151,18 @@ class DemoProvider:
             first = next((ln[2:] for ln in user_prompt.splitlines() if ln.startswith("- ")), "")
             name = first.split(":", 1)[0].strip()
             return json.dumps({"type": name or "none", "reason": "Status updates from each person"})
+        if "organised by topic" in system_prompt:  # the live copilot board
+            return json.dumps(
+                {
+                    "ops": [
+                        {"op": "topic", "title": "The release", "at": "00:00"},
+                        {"op": "point", "text": "The team is going through the release."},
+                        {"op": "decision", "text": "Ship the migration in October"},
+                        {"op": "action", "text": "Update the docs", "owner": "SPEAKER_01"},
+                        {"op": "question", "text": "Who owns the mobile regression?"},
+                    ]
+                }
+            )
         if "Respond with ONLY a JSON object" in system_prompt:
             reply = dict(DEMO_SUMMARY)
             if '"client_facts"' in system_prompt:

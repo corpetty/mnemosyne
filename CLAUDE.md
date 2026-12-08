@@ -836,6 +836,14 @@ decisions and open items plus a `since_last` section. `followup_style` goes into
 services/meeting_type_presets.py. A `type_suggest` job (services/type_suggest.py) suggests a type once, 3 minutes into a recording
 of an untyped meeting, `think=False`; it never sets one. `watch_for` / `board_sections` are stored but not wired into the copilot.
 
+Copilot board (unreleased, docs/plans/2026-12-07-copilot-board-meeting-types-virtual-mic.md part 1): the live
+copilot keeps topics (services/copilot_board.py, `CopilotNotes.board`, setting `copilot_board`): the model answers
+with operations on the board's ids (`apply_ops`, at most 2 new topics an update), never rewrites it; the flat lists
+are its projection (`project`) so the summary hint, live to-dos and Ask read them as before. Provider `local`, the
+setting off, a recording already flat, or two unreadable replies: the flat notes. In the notes each topic is a
+`### <title>` cp line (CopilotAdded `thread`, kinds topic/answer) and later items go after their topic's last line.
+Panel: components/CopilotBoard.svelte (Now, topics, Catch me up; compact when the copilot writes the notes).
+
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 
 Frontend package manager: pnpm is pinned via `packageManager` (corepack). If `pnpm` complains
