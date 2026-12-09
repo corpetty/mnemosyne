@@ -188,6 +188,10 @@ extra out uninstalls it; `onnx` is Parakeet). The `gpu` extra pulls torch
   Triton for 80 KB of shared memory on the streaming shapes, more than Turing (RTX 20xx) has.
   `MNEMOSYNE_GPU_TESTS=1 uv run pytest tests/test_nemotron_stream.py -s` checks it against NeMo's own
   chunked pass (needs the AMI files); re-run it when bumping NeMo.
+- The offline Nemotron diarizer runs recordings over 45 min (and any whole-file pass that hits CUDA OOM) through the same
+  streaming step in chunks (`NemotronDiarizer._chunked`, `ChunkBackend`): NeMo's whole-file STFT asked 2.49 GiB at once
+  for a 3.6 h recording (2026-12-09). Constant ~420 MiB, identical turns on AMI; `MNEMOSYNE_GPU_TESTS=1 uv run pytest
+  tests/test_nemotron.py -s -k chunked` checks it.
 - The AppImage runs the backend, web app and link sidecar from a copy in
   `<app data>/runtime/<version>` (lib.rs `runtime_copy`): its own mount vanishes when it exits, and
   the backend may outlive it. Edit the bundled sources, never that copy. The copy is reused while

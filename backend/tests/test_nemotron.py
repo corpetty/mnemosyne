@@ -106,6 +106,109 @@ async def test_diarize_without_embedder_has_no_embeddings(tmp_path):
     assert len(result.turns) == 1 and result.embeddings == {}
 
 
+class FakeChunks:
+    """Stands in for ChunkBackend: speaker 0 for frames before 2 s, speaker 1 after."""
+
+    chunk_frames = 72
+    right_frames = 32
+    unit = 1
+
+    def __init__(self, model):
+        import threading
+
+        self.lock = threading.Lock()
+        self.calls = 0
+
+    def init_state(self):
+        return None
+
+    def run_chunk(self, state, audio, valid, frames, right, start):
+        self.calls += 1
+        probs = np.zeros((frames, 8), dtype=np.float32)
+        idx = np.arange(start, start + frames)
+        probs[idx < 200, 0] = 1.0
+        probs[idx >= 200, 1] = 1.0
+        return state, probs
+
+
+def _lines_from(probs, unit):
+    """segment_lines without NeMo: one line per speaker over the frames it is active."""
+    assert unit == 1
+    lines = []
+    for k in range(probs.shape[1]):
+        on = np.flatnonzero(probs[:, k] > 0.5)
+        if on.size:
+            lines.append(f"{on[0] / 100:.2f} {(on[-1] + 1) / 100:.2f} speaker_{k}")
+    return lines
+
+
+class OutOfMemoryError(Exception):
+    """Named like torch.OutOfMemoryError (no torch in these tests)."""
+
+
+class OomModel(FakeModel):
+    def diarize(self, audio, sample_rate, batch_size, verbose):
+        self.calls.append((len(audio[0]), sample_rate))
+        raise OutOfMemoryError("CUDA out of memory. Tried to allocate 2.49 GiB")
+
+
+@pytest.fixture
+def chunks(monkeypatch):
+    from mnemosyne.transcription.diarizers import nemotron
+
+    monkeypatch.setattr(nemotron, "ChunkBackend", FakeChunks)
+    monkeypatch.setattr(nemotron, "segment_lines", _lines_from)
+    return nemotron
+
+
+@pytest.mark.anyio
+async def test_long_recordings_are_diarized_in_chunks(chunks, monkeypatch):
+    monkeypatch.setattr(chunks, "LONG_SECONDS", 3)
+    monkeypatch.setattr(chunks, "PIECE", RATE)  # one second at a time
+    diarizer = NemotronDiarizer()
+    diarizer._model = FakeModel(["0.0 5.0 speaker_0"])
+    progress = []
+
+    result = await diarizer.diarize_pcm(np.zeros(5 * RATE, dtype=np.float32), RATE, progress.append)
+
+    assert diarizer._model.calls == []  # never the whole-file pass
+    assert [(t.start, t.end, t.speaker) for t in result.turns] == [
+        (0.0, 2.0, "SPEAKER_00"),
+        (2.0, 5.0, "SPEAKER_01"),
+    ]
+    assert progress == sorted(progress) and len(progress) > 5 and progress[-1] == 1.0
+
+
+@pytest.mark.anyio
+async def test_short_recordings_take_the_whole_file_pass(chunks):
+    diarizer = NemotronDiarizer()
+    diarizer._model = FakeModel(["0.0 5.0 speaker_0"])
+    result = await diarizer.diarize_pcm(np.zeros(5 * RATE, dtype=np.float32), RATE)
+    assert diarizer._model.calls == [(5 * RATE, RATE)]
+    assert [t.speaker for t in result.turns] == ["SPEAKER_00"]
+
+
+@pytest.mark.anyio
+async def test_out_of_gpu_memory_falls_back_to_chunks(chunks):
+    diarizer = NemotronDiarizer()
+    diarizer._model = OomModel([])
+    result = await diarizer.diarize_pcm(np.zeros(5 * RATE, dtype=np.float32), RATE)
+    assert len(diarizer._model.calls) == 1
+    assert [t.speaker for t in result.turns] == ["SPEAKER_00", "SPEAKER_01"]
+
+
+@pytest.mark.anyio
+async def test_other_failures_are_not_retried_in_chunks(chunks):
+    class Broken(FakeModel):
+        def diarize(self, audio, sample_rate, batch_size, verbose):
+            raise RuntimeError("bad audio")
+
+    diarizer = NemotronDiarizer()
+    diarizer._model = Broken([])
+    with pytest.raises(RuntimeError, match="bad audio"):
+        await diarizer.diarize_pcm(np.zeros(RATE, dtype=np.float32), RATE)
+
+
 def test_registry_builds_nemotron_without_loading_nemo(tmp_path, monkeypatch):
     from mnemosyne.transcription import registry
 
@@ -168,3 +271,73 @@ def test_fresh_install_defaults_to_auto_without_writing_config(tmp_path, monkeyp
     monkeypatch.setenv("MNEMOSYNE_DATA_DIR", str(tmp_path / "data"))
     assert load_settings().diarizer == "auto"
     assert not (tmp_path / "config.toml").exists()
+
+
+# ---- the real model -------------------------------------------------------------------
+
+
+def _cuda_nemo() -> bool:
+    try:
+        import importlib.util
+
+        import torch
+
+        return importlib.util.find_spec("nemo") is not None and torch.cuda.is_available()
+    except ImportError:
+        return False
+
+
+def _frame_labels(turns, frames):
+    """Per 10 ms frame, the set of speakers the turns put there."""
+    labels = [frozenset()] * frames
+    for t in turns:
+        for i in range(int(t.start * 100), min(frames, int(t.end * 100))):
+            labels[i] = labels[i] | {t.speaker}
+    return labels
+
+
+@pytest.mark.skipif(
+    not (
+        __import__("os").environ.get("MNEMOSYNE_GPU_TESTS")
+        and _cuda_nemo()
+        and (__import__("pathlib").Path.home() / ".cache/mnemosyne-trials/ami/ES2004a.wav").exists()
+    ),
+    reason="set MNEMOSYNE_GPU_TESTS=1; needs NeMo, CUDA and AMI audio (scripts/fetch-ami.py)",
+)
+def test_chunked_pass_matches_the_whole_file_pass():
+    """MNEMOSYNE_GPU_TESTS=1 uv run pytest tests/test_nemotron.py -s -k chunked"""
+    import asyncio
+    import os
+    import time
+    from pathlib import Path
+
+    import torch
+
+    seconds = float(os.environ.get("MNEMOSYNE_STREAM_SECONDS", "300"))
+    with wave.open(str(Path.home() / ".cache/mnemosyne-trials/ami/ES2004a.wav")) as w:
+        pcm = np.frombuffer(w.readframes(int(seconds * RATE)), dtype=np.int16)
+    audio = pcm.astype(np.float32) / 32768.0
+
+    diarizer = NemotronDiarizer()
+    asyncio.run(diarizer.load())
+    torch.cuda.reset_peak_memory_stats()
+    t0 = time.perf_counter()
+    whole = parse_segments(diarizer._whole(audio))
+    t1 = time.perf_counter()
+    whole_peak = torch.cuda.max_memory_allocated() / 2**20
+    torch.cuda.reset_peak_memory_stats()
+    chunked = parse_segments(diarizer._chunked(audio))
+    t2 = time.perf_counter()
+    chunk_peak = torch.cuda.max_memory_allocated() / 2**20
+
+    frames = int(seconds * 100)
+    a, b = _frame_labels(whole, frames), _frame_labels(chunked, frames)
+    active = [i for i in range(frames) if a[i] or b[i]]
+    agree = sum(a[i] == b[i] for i in active) / len(active)
+    print(
+        f"\n{seconds:.0f} s: {100 * agree:.2f}% of {len(active)} active frames agree; "
+        f"{len(whole)} vs {len(chunked)} turns; whole {t1 - t0:.1f} s, peak {whole_peak:.0f} MiB; "
+        f"chunked {t2 - t1:.1f} s, peak {chunk_peak:.0f} MiB"
+    )
+    asyncio.run(diarizer.unload())
+    assert agree >= 0.98
