@@ -462,10 +462,12 @@ class Settings(BaseSettings):
 
     # Auto-record: "off", "ask" (offer to record when a meeting app starts using the mic or a
     # calendar meeting starts) or "auto" (just start). Auto-started recordings stop after the
-    # app stops (60 s grace), 5 minutes after the calendar meeting ends, or after
-    # auto_stop_silence_minutes of silence on every source (0 = never).
+    # app stops (60 s grace) or 5 minutes after the calendar meeting ends.
     auto_record: str = "off"
     auto_record_calendar: bool = True  # also when a calendar meeting starts (not just apps)
+    # Any recording (started by hand too) with no SPEECH on any source for this many minutes is
+    # warned about and stopped 2 minutes later, its silent tail cut (audio/silence_watch.py).
+    # 0 = never.
     auto_stop_silence_minutes: int = 10
     auto_record_ignore_apps: str = "easyeffects, jamesdsp, pavucontrol, obs, audacity"
 

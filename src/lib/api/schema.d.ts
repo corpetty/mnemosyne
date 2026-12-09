@@ -319,6 +319,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audio/keep/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep Recording
+         * @description Keep recording: no stop for silence for the rest of this recording.
+         */
+        post: operations["keep_recording_api_audio_keep__session_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audio/level/{device_id}": {
         parameters: {
             query?: never;
@@ -5082,6 +5102,8 @@ export interface components {
             };
             /** Session Id */
             session_id: string;
+            /** Silence Stop At */
+            silence_stop_at: number | null;
             /** Started At */
             started_at: number;
         };
@@ -7017,6 +7039,13 @@ export interface components {
             name: string;
             /** Role */
             role: string;
+        };
+        /** KeepRecordingResponse */
+        KeepRecordingResponse: {
+            /** Kept */
+            kept: boolean;
+            /** Session Id */
+            session_id: string;
         };
         /** LegalHoldRequest */
         LegalHoldRequest: {
@@ -12577,6 +12606,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StopRecordingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_recording_api_audio_keep__session_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepRecordingResponse"];
                 };
             };
             /** @description Validation Error */

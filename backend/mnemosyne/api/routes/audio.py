@@ -27,6 +27,7 @@ from ...audio.capture import (
 from ...audio.health import CaptureHealth
 from ...audio.levels import Level, SelfTestResult, sample_level, self_test
 from ...audio.mixer import mix_audio_files
+from ...audio.silence_watch import SilenceWatch, wall_clock_stop
 from ...audio.streams import CaptureApp
 from ...models.base import ApiModel
 from ...models.session import (
@@ -124,6 +125,7 @@ async def _stream_levels(ctx: AppContext, session_id: str, recording, interval: 
     health = CaptureHealth({d: recording.labels.get(d, str(d)) for d in ids})
     browser = is_browser(recording)
     watch_zeros = await _watch_exact_zeros(recording)
+    silence = recording.silence = SilenceWatch(ctx.settings.auto_stop_silence_minutes)
     last_audio = time.monotonic()
     try:
         while True:
@@ -135,6 +137,7 @@ async def _stream_levels(ctx: AppContext, session_id: str, recording, interval: 
                     levels[str(proc.device_id)] = level_of(pcm).model_dump()
                     if pcm.size:
                         last_audio = time.monotonic()
+                    silence.feed(proc.device_id, pcm, tails[proc.device_id].sample_rate)
                 except Exception:
                     pcm = None
                 exited = recording.is_recording and proc.process.returncode is not None
@@ -150,6 +153,8 @@ async def _stream_levels(ctx: AppContext, session_id: str, recording, interval: 
                         _report_health(ctx, session_id, recording, health, change)
             if levels:
                 ctx.bus.publish({"type": "levels", "session_id": session_id, "levels": levels})
+            if await _judge_silence(ctx, session_id, recording):
+                return
             if browser and time.monotonic() - last_audio > BROWSER_GONE_SECONDS:
                 # The browser was closed without Stop (or lost its network for good): save
                 # what it sent instead of recording nothing forever.
@@ -159,6 +164,48 @@ async def _stream_levels(ctx: AppContext, session_id: str, recording, interval: 
                 return
     except asyncio.CancelledError:
         pass
+
+
+async def _judge_silence(ctx: AppContext, session_id: str, recording) -> bool:
+    """Warn, clear the warning, or stop the recording for silence (audio/silence_watch.py).
+    True when it is being stopped."""
+    try:
+        verdict = await recording.silence.check()
+    except Exception:
+        logger.exception("Session %s: speech detection failed; not stopping on silence", session_id)
+        recording.silence.unavailable = True
+        verdict = None
+    if verdict is None:
+        return False
+    minutes = round(verdict.silent_seconds / 60)
+    if verdict.action == "warn":
+        recording.silence_stop_at = wall_clock_stop(verdict)
+        logger.info("Session %s: no speech for %d minutes; stopping soon", session_id, minutes)
+        history.log(ctx, session_id, "silence_warning", recording.part, minutes=minutes)
+        ctx.bus.publish(
+            {
+                "type": "silence_warning",
+                "session_id": session_id,
+                "minutes": minutes,
+                "stop_at": recording.silence_stop_at,
+            }
+        )
+        return False
+    if verdict.action == "clear":
+        recording.silence_stop_at = None
+        ctx.bus.publish({"type": "silence_cleared", "session_id": session_id, "kept": False})
+        return False
+    if ctx.active_recordings.get(session_id) is not recording or not recording.is_recording:
+        return True
+    recording.keep_seconds = recording.silence.keep_seconds()
+    logger.warning(
+        "Session %s: no speech for %d minutes; stopping, keeping the first %.0f s",
+        session_id,
+        minutes,
+        recording.keep_seconds,
+    )
+    asyncio.create_task(stop_active(ctx, session_id, reason="silence"))
+    return True
 
 
 async def _watch_exact_zeros(recording) -> set[int]:
@@ -483,7 +530,8 @@ async def stop_active(
 ):
     """Stop an active recording now and queue its `finish` job. Returns (job, will_transcribe).
     Also used when the app went away and nobody came back for the recording (api/app_watch.py).
-    `reason` goes into the meeting's history: stop, capture_restart, app_gone."""
+    `reason` goes into the meeting's history: stop, capture_restart, app_gone, browser_gone,
+    silence (then `recording.keep_seconds` cuts the silent tail when it is encoded)."""
     # Taken before the first await: a second stop (tray and window at once) finds nothing.
     recording = ctx.active_recordings.pop(session_id)
     await stop_capture(recording)
@@ -494,6 +542,7 @@ async def stop_active(
         recording.part,
         reason=reason,
         seconds=round(time.time() - recording.started_at, 1),
+        **({"kept_seconds": round(recording.keep_seconds, 1)} if recording.keep_seconds else {}),
     )
     guest_notes.recording_stopped(ctx, session_id)  # a live guest room ends some hours later
     task = ctx.level_tasks.pop(session_id, None)
@@ -504,6 +553,17 @@ async def stop_active(
     want_transcribe = ctx.settings.auto_transcribe if transcribe is None else transcribe
     job = ctx.jobs.submit(
         "finish", _finish_recording(ctx, session_id, recording, want_transcribe), session_id
+    )
+    # A window showing this recording that did not stop it itself (silence, a browser gone,
+    # another window or the tray) stops showing it.
+    ctx.bus.publish(
+        {
+            "type": "recording_stopped",
+            "session_id": session_id,
+            "reason": reason,
+            "job_id": job.id,
+            "will_transcribe": want_transcribe,
+        }
     )
     return job, want_transcribe
 
@@ -652,6 +712,9 @@ class ActiveRecording(ApiModel):
     live_segments: list[LiveSegment] = []  # the live transcript so far
     problems: dict[str, str] = {}  # device id -> "stopped" | "stalled" | "silent" (audio/health.py)
     clock: PartClock | None = None
+    # No speech for a while: the recording stops at this unix time unless someone speaks or it
+    # is kept (POST /api/audio/keep/{id}). None while not warned.
+    silence_stop_at: float | None = None
 
 
 def _sees(ctx: AppContext, session_id: str) -> bool:
@@ -685,9 +748,31 @@ async def active(ctx: AppContext = Depends(get_ctx)):
                 live_segments=segments,
                 problems={str(d): state for d, state in recording.problems.items()},
                 clock=recording_clock(ctx, session_id),
+                silence_stop_at=recording.silence_stop_at,
             )
         )
     return out
+
+
+class KeepRecordingResponse(ApiModel):
+    session_id: str
+    kept: bool
+
+
+@router.post("/keep/{session_id}", response_model=KeepRecordingResponse)
+async def keep_recording(session_id: str, ctx: AppContext = Depends(get_ctx)):
+    """Keep recording: no stop for silence for the rest of this recording."""
+    recording = ctx.active_recordings.get(session_id)
+    if recording is None or not recording.is_recording or not _sees(ctx, session_id):
+        raise HTTPException(status_code=404, detail="No active recording for this session")
+    ctx.repo._check_write(session_id)
+    if recording.silence is not None:
+        recording.silence.keep()
+    was_warned = recording.silence_stop_at is not None
+    recording.silence_stop_at = None
+    history.log(ctx, session_id, "silence_kept", recording.part, warned=was_warned)
+    ctx.bus.publish({"type": "silence_cleared", "session_id": session_id, "kept": True})
+    return KeepRecordingResponse(session_id=session_id, kept=True)
 
 
 @router.get("/status/{session_id}", response_model=RecordingStatus)

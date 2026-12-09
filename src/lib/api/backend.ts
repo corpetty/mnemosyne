@@ -4,6 +4,7 @@ import type {
   Comment,
   CommentCreate,
   ActiveRecording,
+  KeepRecordingResponse,
   TranscriptSegment,
   ExternalNotes,
   Asset,
@@ -209,6 +210,11 @@ export async function getRecordingStatus(sessionId: string): Promise<RecordingSt
 /** Save what was recorded and go on as the next part of the meeting (a source failed). */
 export async function restartRecording(sessionId: string): Promise<StartRecordingResponse> {
   return request(`/api/audio/restart/${sessionId}`, { method: 'POST' });
+}
+
+/** Keep recording: the backend no longer stops this recording for silence. */
+export async function keepRecording(sessionId: string): Promise<KeepRecordingResponse> {
+  return request(`/api/audio/keep/${sessionId}`, { method: 'POST' });
 }
 
 /** Recordings in progress: after a restart of the app, the backend may still be recording. */

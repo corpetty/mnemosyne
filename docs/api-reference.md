@@ -708,9 +708,26 @@ out; empty while `auto_record` is `off`. Changes are published as `meeting_app` 
 
 ### `GET /api/audio/active`
 Recordings in progress, so a UI that (re)connects shows them: `[{session_id, started_at (unix
-time), device_ids, part, live, live_segments: [{source, segment}], problems, clock}]`. `live_segments` is the live
+time), device_ids, part, live, live_segments: [{source, segment}], problems, clock, silence_stop_at}]`. `live_segments` is the live
 transcript so far. `problems` names sources no longer being captured (see below). `clock` is the recording's
-`{part, offset, started_at}` as in `start`.
+`{part, offset, started_at}` as in `start`. `silence_stop_at` (unix time or null): the recording is about to stop
+for silence (below).
+
+### Stopping on silence: `silence_warning` / `silence_cleared` events · `POST /api/audio/keep/{session_id}`
+Every recording (started by hand or automatically) is watched for speech on any of its sources, one second at a
+time with Silero VAD (`audio/silence_watch.py`; level does not count: background noise or voiceless music keeps
+nothing going). After `auto_stop_silence_minutes` (default 10, 0 = never) without speech the backend publishes
+`{type: "silence_warning", session_id, minutes, stop_at}` and logs `silence_warning` in the meeting's history; two
+minutes of recording later it stops the recording (`recording_stopped` with `reason: "silence"` and
+`kept_seconds`) and saves each source only up to one minute after the last speech, before anything is encoded or
+sealed. Speech before then publishes `{type: "silence_cleared", session_id, kept: false}`. `keep` (write access to
+the meeting) turns the silence stop off for the rest of this recording, logs `silence_kept` and publishes
+`silence_cleared` with `kept: true`; `{session_id, kept: true}`, 404 when the meeting is not recording. Without
+Silero nothing is ever stopped for silence.
+
+Every stop (Stop, the tray, or the backend by itself) publishes `{type: "recording_stopped", session_id, reason,
+job_id, will_transcribe}`; a window showing that recording stops showing it (`reason`: stop, silence, browser_gone,
+app_gone, capture_restart).
 
 ### Capture health: `capture_health` events · `POST /api/audio/restart/{session_id}`
 While recording, each source is watched (`audio/health.py`): `stopped` when its recorder exits,

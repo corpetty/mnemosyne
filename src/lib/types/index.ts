@@ -12,6 +12,7 @@ export type StartRecordingResponse = S['StartRecordingResponse'];
 export type StopRecordingResponse = Omit<S['StopRecordingResponse'], 'session'> & { session: SessionDetail };
 export type RecordingStatus = S['RecordingStatus'];
 export type ActiveRecording = S['ActiveRecording'];
+export type KeepRecordingResponse = S['KeepRecordingResponse'];
 export type Bookmark = S['Bookmark'];
 export type LiveFlag = S['LiveFlag'];
 export type LiveEdit = S['LiveEdit'];
@@ -237,7 +238,14 @@ export type BackendEvent =
       device_id: number;
       state: 'stopped' | 'stalled' | 'silent' | 'ok';
       message: string;
-    };
+    }
+  // Nobody has spoken for `minutes` (backend audio/silence_watch.py): the recording stops at
+  // `stop_at` (unix seconds) unless someone speaks or it is kept (POST /api/audio/keep/{id}).
+  | { type: 'silence_warning'; session_id: string; minutes: number; stop_at: number }
+  | { type: 'silence_cleared'; session_id: string; kept: boolean } // speech again, or kept
+  // The backend stopped a recording (any Stop, or by itself: reason "silence", "browser_gone",
+  // "app_gone"); `job_id` is its `finish` job.
+  | { type: 'recording_stopped'; session_id: string; reason: string; job_id: string; will_transcribe: boolean };
 
 // ---- Live notes: /ws/notes/{session_id} (docs/api-reference.md "Live notes") -------------------
 // Binary messages (0xDE delta, 0xAF artifact) go both ways and are not described here.

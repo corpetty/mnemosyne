@@ -7,6 +7,7 @@ import {
   addBookmark,
   exportToObsidian,
   getActiveRecordings,
+  keepRecording,
   getEncryption,
   getHealth,
   deleteSession,
@@ -360,6 +361,7 @@ async function resumeActiveRecording() {
   const [active] = await getActiveRecordings().catch(() => []);
   if (!active || audioState.isRecording) return;
   audioState.resume(active.session_id, active.started_at, active.device_ids, active.problems);
+  audioState.silenceStopAt = active.silence_stop_at ? active.silence_stop_at * 1000 : null;
   // The sources line names the devices: a fresh window has not loaded them yet.
   if (!audioState.devices.length) void audioState.loadDevices();
   transcriptState.resumeLive(
@@ -506,6 +508,45 @@ export async function restartCapture() {
   toastState.success('Recording again; what was recorded so far is saved');
 }
 
+/** Keep the recording going: the backend no longer stops it for silence. */
+export async function keepRecordingThroughSilence() {
+  const sessionId = audioState.activeSessionId;
+  if (!sessionId) return;
+  try {
+    await keepRecording(sessionId);
+    audioState.silenceStopAt = null;
+  } catch (e) {
+    toastState.error(e instanceof Error ? e.message : 'Could not keep the recording going');
+  }
+}
+
+/** The backend stopped the recording this window shows, without this window's Stop (a Stop
+ *  from here has already ended it, or is still waiting for its answer: `pending`). */
+function followBackendStop(msg: Extract<BackendEvent, { type: 'recording_stopped' }>) {
+  if (!audioState.isRecording || audioState.pending || audioState.satellite) return;
+  if (msg.session_id !== audioState.activeSessionId) return;
+  const minutes = audioState.silenceMinutes;
+  audioState.ended();
+  void sessionState.loadSessions();
+  if (msg.will_transcribe) transcriptState.expectJob(msg.session_id, 'Saving the recording…');
+  if (msg.reason === 'silence') {
+    const text = `Recording stopped: nobody spoke for ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}. It was saved up to a minute after the last speech.`;
+    toastState.show(text, 'info', 30_000);
+    notifyDesktop('Mnemosyne stopped recording', text);
+  } else {
+    toastState.info('Recording stopped; saving it');
+  }
+}
+
+function announceSilence(msg: Extract<BackendEvent, { type: 'silence_warning' }>) {
+  if (msg.session_id !== audioState.activeSessionId) return;
+  const at = new Date(msg.stop_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  notifyDesktop(
+    'Nobody is speaking',
+    `No speech for ${msg.minutes} ${msg.minutes === 1 ? 'minute' : 'minutes'}. Mnemosyne stops the recording at ${at} unless you keep it.`
+  );
+}
+
 function announceCaptureHealth(msg: Extract<BackendEvent, { type: 'capture_health' }>) {
   if (msg.session_id !== audioState.activeSessionId) return;
   if (msg.state === 'ok') {
@@ -598,7 +639,6 @@ async function showStartupProblems() {
 
 const APP_GRACE_MS = 60_000; // the meeting app may drop its stream briefly (device switch)
 const CALENDAR_GRACE_MS = 5 * 60_000;
-let lastSound = Date.now();
 let appGoneAt: number | null = null;
 const offeredApps = new Set<string>(); // ask once per app appearance
 const calendarHandled = new Set<string>();
@@ -622,7 +662,6 @@ async function autoStart(started: { by: 'app' | 'calendar'; app?: string; uid?: 
   await startRecording(true);
   if (audioState.isRecording) {
     autoRecordState.started = started;
-    lastSound = Date.now();
     appGoneAt = null;
     toastState.info(`Recording started: ${why}`);
     notifyDesktop('Mnemosyne is recording', why);
@@ -683,9 +722,8 @@ function autoRecordTick() {
     autoStop(`${started.app} stopped using the microphone`);
   } else if (started.by === 'calendar' && started.end && now > new Date(started.end).getTime() + CALENDAR_GRACE_MS) {
     autoStop('the meeting ended');
-  } else if (autoRecordState.silenceMinutes > 0 && now - lastSound > autoRecordState.silenceMinutes * 60_000) {
-    autoStop(`${autoRecordState.silenceMinutes} minutes of silence`);
   }
+  // Silence: the backend stops any recording nobody speaks in (audio/silence_watch.py).
 }
 
 function listenForAutoRecord(): () => void {
@@ -694,7 +732,6 @@ function listenForAutoRecord(): () => void {
   const off = wsState.onMessage((raw) => {
     const msg = raw as BackendEvent;
     if (msg.type === 'meeting_app') onMeetingApp(msg.status, msg.app);
-    else if (msg.type === 'levels' && Object.values(msg.levels).some((l) => l.rms_db > -50)) lastSound = Date.now();
   });
   return () => {
     clearInterval(timer);
@@ -1014,6 +1051,14 @@ function onConnected(): () => void {
     }
     if (msg.type === 'capture_health') {
       announceCaptureHealth(msg);
+      return;
+    }
+    if (msg.type === 'silence_warning') {
+      announceSilence(msg);
+      return;
+    }
+    if (msg.type === 'recording_stopped') {
+      followBackendStop(msg);
       return;
     }
     if (msg.type === 'bookmarks' || msg.type === 'assets' || msg.type === 'notes') {
