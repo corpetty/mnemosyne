@@ -1940,7 +1940,8 @@ async def test_an_image_landing_after_its_frame_is_fetched_when_the_room_says_so
     assert digest in reg.media_wanted[sid] and not kept(ctx, sid, data)
     await guest_puts(ana, row, data)  # the room tells the bridge: {"type":"media","name"}
     await until(lambda: kept(ctx, sid, data))
-    assert digest not in reg.media_wanted[sid]
+    # Stored first, then taken off the wanted list: wait for both.
+    await until(lambda: digest not in reg.media_wanted[sid])
     await ana.close()
 
 
