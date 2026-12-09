@@ -188,7 +188,7 @@ extra out uninstalls it; `onnx` is Parakeet). The `gpu` extra pulls torch
   Triton for 80 KB of shared memory on the streaming shapes, more than Turing (RTX 20xx) has.
   `MNEMOSYNE_GPU_TESTS=1 uv run pytest tests/test_nemotron_stream.py -s` checks it against NeMo's own
   chunked pass (needs the AMI files); re-run it when bumping NeMo.
-- The offline Nemotron diarizer runs recordings over 45 min (and any whole-file pass that hits CUDA OOM) through the same
+- The offline Nemotron diarizer (0.36.1) runs recordings over 45 min (and any whole-file pass that hits CUDA OOM) through the same
   streaming step in chunks (`NemotronDiarizer._chunked`, `ChunkBackend`): NeMo's whole-file STFT asked 2.49 GiB at once
   for a 3.6 h recording (2026-12-09). Constant ~420 MiB, identical turns on AMI; `MNEMOSYNE_GPU_TESTS=1 uv run pytest
   tests/test_nemotron.py -s -k chunked` checks it.
@@ -850,7 +850,7 @@ Panel: components/CopilotBoard.svelte (Now, watch-for chips, topics with points 
 compact when the copilot writes the notes). A meeting type's `board_sections` and `watch_for` shape it (`seed_watch`,
 the `seen` op; seen subjects go into the notes under `### Watch for`, never-seen ones into the summary hint).
 
-Stopping on silence (unreleased, docs/plans/2026-12-09-silence-auto-stop.md): every recording, started by hand too, is watched
+Stopping on silence (released as 0.36.1, docs/plans/2026-12-09-silence-auto-stop.md): every recording, started by hand too, is watched
 for SPEECH (Silero, audio/silence_watch.py, in routes/audio.py `_stream_levels`), not level: a speech second counts only as the
 5th within 30 s on any source (Silero fires on stray noise seconds). After `auto_stop_silence_minutes` (10) without it:
 `silence_warning`, an amber notice (Keep recording = no silence stop for that recording, `POST /api/audio/keep/{id}`), and two
