@@ -278,6 +278,7 @@ def test_active_recordings_follow_the_read_rule(host, monkeypatch):
         processes = []
         part = 1
         problems = {}
+        silence_stop_at = None
 
     host.ctx.active_recordings[host.ids["own"]] = Rec()
     host.ctx.active_recordings[host.ids["team"]] = Rec()
@@ -303,6 +304,7 @@ def test_a_reviewer_reading_a_recording_cannot_stop_or_restart_it(host):
         processes = []
         part = 1
         problems = {}
+        silence_stop_at = None
 
     sid = host.ids["team"]  # a member's meeting, which a reviewer reads
     host.ctx.active_recordings[sid] = Rec()
