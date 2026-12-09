@@ -157,6 +157,13 @@ jobs:
           path: dist
       - name: Stage the deb
         run: cp dist/*.deb flatpak/mnemosyne.deb
+      # The image's GNOME runtime cannot be updated in place once Flathub has a newer one
+      # ("Invalid cross-device link": its files are on the container's lower layer, 2026-12-09):
+      # install the current one fresh before flatpak-builder looks.
+      - name: Install the GNOME runtime fresh
+        run: |
+          flatpak uninstall -y --noninteractive org.gnome.Sdk//50 org.gnome.Sdk.Locale//50 org.gnome.Platform//50 org.gnome.Platform.Locale//50 || true
+          flatpak install -y --noninteractive flathub org.gnome.Sdk//50 org.gnome.Platform//50
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           manifest-path: flatpak/com.corpetty.mnemosyne.yml
