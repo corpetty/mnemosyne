@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import threading
 from typing import Any
 
 import numpy as np
@@ -32,6 +33,14 @@ OFFLINE = {
     "chunk_right_context": 40,
     "spkcache_update_period": 300,
 }
+
+# Longer recordings go through the same streaming pass chunk by chunk (`_chunked`, driven by
+# nemotron_stream.NemotronStream). NeMo's whole-file pass computes the STFT of the entire recording
+# on the GPU at once: a 3.6 h recording asked for 2.49 GiB in one piece and failed on an 11 GiB card
+# holding the other speech models (2026-12-09). The chunked pass needs the same memory however long
+# the recording is; it is also what a whole-file pass that runs out of GPU memory falls back to.
+LONG_SECONDS = 45 * 60
+PIECE = 60 * RATE  # samples handed to the chunked pass at a time, so it never copies the whole file
 
 # Per speaker, embed up to this much of their longest non-overlapping turns.
 EMBED_MIN_TURN = 1.0
@@ -114,17 +123,20 @@ class NemotronDiarizer:
             pcm = await asyncio.to_thread(_resample, pcm, sample_rate, RATE)
 
         def _run():
+            if pcm.size > LONG_SECONDS * RATE:
+                return parse_segments(self._chunked(pcm, progress))
             try:
-                import torch
-
-                no_grad = torch.inference_mode()
-            except ImportError:  # only in tests with a stand-in model (NeMo needs torch)
-                no_grad = contextlib.nullcontext()
-            with no_grad:
-                segments = self._model.diarize(
-                    audio=[pcm], sample_rate=RATE, batch_size=1, verbose=False
-                )
-            return parse_segments(segments[0])
+                return parse_segments(self._whole(pcm))
+            except Exception as e:
+                if not _out_of_memory(e):
+                    raise
+            # Outside the except block: its traceback holds the failed pass's tensors.
+            logger.warning(
+                "Nemotron ran out of GPU memory on %.0f min of audio; diarizing it in chunks",
+                pcm.size / RATE / 60,
+            )
+            _empty_cache()
+            return parse_segments(self._chunked(pcm, progress))
 
         turns = await asyncio.to_thread(_run)
         if progress is not None:
@@ -134,6 +146,41 @@ class NemotronDiarizer:
             progress(1.0)
         space = getattr(self.embedder, "space", "") if self.embedder is not None else ""
         return DiarizationResult(turns=turns, embeddings=embeddings, space=space)
+
+    def _whole(self, pcm: np.ndarray) -> list[str]:
+        try:
+            import torch
+
+            no_grad = torch.inference_mode()
+        except ImportError:  # only in tests with a stand-in model (NeMo needs torch)
+            no_grad = contextlib.nullcontext()
+        with no_grad:
+            segments = self._model.diarize(
+                audio=[pcm], sample_rate=RATE, batch_size=1, verbose=False
+            )
+        return segments[0]
+
+    def _chunked(self, pcm: np.ndarray, progress=None) -> list[str]:
+        """NeMo's own streaming loop (forward_streaming: OFFLINE chunks, no left context) one
+        chunk at a time, features computed per chunk as the live model does, so GPU memory
+        does not grow with the recording. Same segments as `_whole` up to float noise."""
+        from .nemotron_stream import NemotronStream
+
+        backend = ChunkBackend(self._model)
+        stream = NemotronStream(backend)
+        parts = []
+        for i in range(0, pcm.size, PIECE):
+            got = stream._push(pcm[i : i + PIECE], RATE)
+            if got is not None:
+                parts.append(got.probs)
+            if progress is not None:
+                progress(0.9 * min(1.0, (i + PIECE) / pcm.size))
+        got = stream._flush()
+        if got is not None:
+            parts.append(got.probs)
+        logger.info("Nemotron in chunks: %s", stream.stats())
+        probs = np.concatenate(parts) if parts else np.zeros((0, MAX_SPEAKERS), np.float32)
+        return segment_lines(probs, backend.unit)
 
     async def _embed_speakers(self, pcm: np.ndarray, turns: list[SpeakerTurn]):
         out: dict[str, list[float]] = {}
@@ -146,6 +193,61 @@ class NemotronDiarizer:
             if vecs:
                 out[speaker] = np.mean(vecs, axis=0).tolist()
         return out
+
+
+class ChunkBackend:
+    """nemotron_stream.StreamBackend over the offline diarizer's model and its OFFLINE settings."""
+
+    def __init__(self, model: Any):
+        self.model = model
+        sub = model.sortformer_modules.subsampling_factor
+        self.chunk_frames = model.sortformer_modules.chunk_len * sub
+        self.right_frames = model.sortformer_modules.chunk_right_context * sub
+        self.unit = model.output_subsampling_factor  # 10 ms frames per prediction
+        self.lock = threading.Lock()
+
+    def init_state(self) -> Any:
+        from .nemotron_stream import init_state
+
+        return init_state(self.model)
+
+    def run_chunk(self, state, audio, valid, frames, right, start):
+        from .nemotron_stream import run_chunk
+
+        return run_chunk(self.model, state, audio, valid, frames, right)
+
+
+def segment_lines(probs: np.ndarray, unit: int) -> list[str]:
+    """Speaker probabilities per frame -> NeMo's "begin end speaker_N" lines, with the
+    post-processing `diarize()` applies (its default parameters)."""
+    import torch
+    from nemo.collections.asr.parts.utils.speaker_utils import generate_diarization_output_lines
+    from nemo.collections.asr.parts.utils.vad_utils import (
+        load_postprocessing_from_yaml,
+        predlist_to_timestamps,
+    )
+
+    stamps = predlist_to_timestamps(
+        batch_preds_list=[torch.from_numpy(probs).unsqueeze(0)],
+        audio_rttm_map_dict={"audio": {"offset": 0.0}},
+        cfg_vad_params=load_postprocessing_from_yaml(None),
+        unit_10ms_frame_count=unit,
+    )[0]
+    return generate_diarization_output_lines(speaker_timestamps=stamps, model_spk_num=len(stamps))
+
+
+def _out_of_memory(e: BaseException) -> bool:
+    # torch.OutOfMemoryError, by name: the tests' stand-in models have no torch.
+    return type(e).__name__ == "OutOfMemoryError"
+
+
+def _empty_cache() -> None:
+    try:
+        import torch
+    except ImportError:
+        return
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def _to_float(pcm: np.ndarray) -> np.ndarray:

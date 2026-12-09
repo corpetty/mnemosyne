@@ -372,31 +372,40 @@ class NemotronStreamModel:
         return any(not s.flushed for s in self._streams)
 
     def init_state(self):
-        m = self._model
-        return m.sortformer_modules.init_streaming_state(
-            batch_size=1, async_streaming=False, device=m.device
-        )
+        return init_state(self._model)
 
     def run_chunk(self, state, audio: np.ndarray, valid: int, frames: int, right: int, start: int):
-        import torch
+        return run_chunk(self._model, state, audio, valid, frames, right)
 
-        m = self._model
-        with torch.inference_mode(), sdpa_attention():
-            signal = torch.from_numpy(audio).to(m.device).unsqueeze(0)
-            # The length zeroes the pre-emphasised samples past the end, as for a whole file.
-            length = torch.tensor([valid], device=m.device)
-            feats, _ = m.preprocessor(input_signal=signal, length=length)
-            # Segment frame j is centred on chunk frame j - PAD / HOP.
-            skip = PAD // HOP
-            feats = feats[:, :, skip : skip + frames + right].transpose(1, 2)
-            feat_len = torch.tensor([frames + right], device=m.device)
-            empty = torch.zeros((1, 0, MAX_SPEAKERS), device=m.device)
-            state, preds = m.forward_streaming_step(
-                processed_signal=feats,
-                processed_signal_length=feat_len,
-                streaming_state=state,
-                total_preds=empty,
-                left_offset=0,
-                right_offset=right,
-            )
-        return state, preds[0, :frames].float().cpu().numpy()
+
+def init_state(m) -> Any:
+    """A fresh streaming state (speaker cache, FIFO) for Sortformer model `m`."""
+    return m.sortformer_modules.init_streaming_state(
+        batch_size=1, async_streaming=False, device=m.device
+    )
+
+
+def run_chunk(m, state, audio: np.ndarray, valid: int, frames: int, right: int):
+    """One streaming step of Sortformer model `m` (see `StreamBackend.run_chunk`): the live
+    model and the offline diarizer's chunked pass (diarizers/nemotron.py) both use it."""
+    import torch
+
+    with torch.inference_mode(), sdpa_attention():
+        signal = torch.from_numpy(audio).to(m.device).unsqueeze(0)
+        # The length zeroes the pre-emphasised samples past the end, as for a whole file.
+        length = torch.tensor([valid], device=m.device)
+        feats, _ = m.preprocessor(input_signal=signal, length=length)
+        # Segment frame j is centred on chunk frame j - PAD / HOP.
+        skip = PAD // HOP
+        feats = feats[:, :, skip : skip + frames + right].transpose(1, 2)
+        feat_len = torch.tensor([frames + right], device=m.device)
+        empty = torch.zeros((1, 0, MAX_SPEAKERS), device=m.device)
+        state, preds = m.forward_streaming_step(
+            processed_signal=feats,
+            processed_signal_length=feat_len,
+            streaming_state=state,
+            total_preds=empty,
+            left_offset=0,
+            right_offset=right,
+        )
+    return state, preds[0, :frames].float().cpu().numpy()
