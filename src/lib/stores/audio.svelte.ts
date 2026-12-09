@@ -88,6 +88,10 @@ class AudioState {
   marks = $state(0);
   /** Sources not being captured, by device id: 'stopped' or 'stalled' (`capture_health`). */
   problems = $state<Record<string, string>>({});
+  /** Nobody has spoken for a while: the backend stops the recording at this time (ms) unless
+   *  someone speaks or it is kept (`silence_warning`, `silence_cleared`). */
+  silenceStopAt = $state<number | null>(null);
+  silenceMinutes = $state(0);
   /** Live input levels per device id while recording (from `levels` events). */
   levels = $state<Record<string, Level>>({});
   private unsubscribeLevels: (() => void) | null = null;
@@ -103,6 +107,11 @@ class AudioState {
         else next[String(msg.device_id)] = msg.state;
         this.problems = next;
       }
+      if (msg.type === 'silence_warning' && msg.session_id === this.activeSessionId) {
+        this.silenceStopAt = msg.stop_at * 1000;
+        this.silenceMinutes = msg.minutes;
+      }
+      if (msg.type === 'silence_cleared' && msg.session_id === this.activeSessionId) this.silenceStopAt = null;
     });
   }
 
@@ -134,6 +143,7 @@ class AudioState {
     this.clock = null;
     this.levels = {};
     this.problems = {};
+    this.silenceStopAt = null;
   }
 
   get inputDevices(): AudioDevice[] {
@@ -272,6 +282,7 @@ class AudioState {
       this.clock = res.clock ?? null;
       this.isRecording = true;
       this.problems = {};
+      this.silenceStopAt = null;
       this.marks = 0;
       this.startClock(Date.now());
       return res;

@@ -16,6 +16,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 
 @dataclass
@@ -139,6 +140,11 @@ class RecordingSession:
     node_names: dict[int, str] = field(default_factory=dict)
     labels: dict[int, str] = field(default_factory=dict)
     problems: dict[int, str] = field(default_factory=dict)  # audio/health.py: device -> state
+    # Stopping for silence (audio/silence_watch.py): the watch, when its stop is due (unix time,
+    # while warned), and how many seconds of each source to save (the silent tail is cut).
+    silence: Any = None
+    silence_stop_at: float | None = None
+    keep_seconds: float | None = None
 
 
 def list_devices() -> list[AudioDevice]:
@@ -281,14 +287,19 @@ async def start_recording(
     return session
 
 
-async def convert_to_opus(wav_path: Path, bitrate: str = "64k") -> Path:
-    """Convert a WAV file to OGG/Opus and remove the original WAV."""
+async def convert_to_opus(
+    wav_path: Path, bitrate: str = "64k", seconds: float | None = None
+) -> Path:
+    """Convert a WAV file to OGG/Opus and remove the original WAV; with `seconds`, only that
+    much of its start (a recording stopped for silence drops its silent tail)."""
     opus_path = wav_path.with_suffix(".ogg")
+    limit = ["-t", f"{seconds:.3f}"] if seconds is not None else []
     process = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-y",
         "-i",
         str(wav_path),
+        *limit,
         "-c:a",
         "libopus",
         "-b:a",
@@ -336,6 +347,6 @@ async def stop_recording(session: RecordingSession) -> list[Path | None]:
             if await asyncio.to_thread(repair_wav, path) <= 0:  # the header only: no audio
                 path.unlink(missing_ok=True)
                 return None
-        return await convert_to_opus(path)
+        return await convert_to_opus(path, seconds=session.keep_seconds)
 
     return list(await asyncio.gather(*(one(rec) for rec in session.processes)))

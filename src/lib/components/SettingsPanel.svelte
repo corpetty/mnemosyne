@@ -561,18 +561,26 @@
 						<input type="checkbox" bind:checked={form.auto_record_calendar} disabled={locked('auto_record_calendar') || form.auto_record === 'off' || form.calendar_source === 'off'} class="rounded border-gray-600 bg-gray-800" />
 						<span class="text-sm text-gray-300">Also when a calendar meeting starts (otherwise only when a meeting app opens the microphone)</span>
 					</label>
-					<label>
-						<span class={labelClass}>Stop after this many silent minutes (0 = never)</span>
-						<input type="number" min="0" max="120" bind:value={form.auto_stop_silence_minutes} disabled={locked('auto_stop_silence_minutes')} class={inputClass} />
-					</label>
 					<label class="col-span-2">
 						<span class={labelClass}>Ignore these apps (comma-separated)</span>
 						<input type="text" bind:value={form.auto_record_ignore_apps} disabled={locked('auto_record_ignore_apps')} class={inputClass} />
 					</label>
 					<p class="col-span-2 text-[11px] text-gray-600 -mt-1">
-						Recordings started automatically stop a minute after the app stops using the microphone, 5 minutes after the calendar meeting ends, or after the silence above. They use the devices you last selected; the app must be open.
+						Recordings started automatically stop a minute after the app stops using the microphone, or 5 minutes after the calendar meeting ends. They use the devices you last selected; the app must be open.
 					</p>
 				</div>
+			</section>
+
+			<!-- Stop on silence (backend audio/silence_watch.py) -->
+			<section>
+				<h3 class="text-lg font-semibold text-gray-200 mb-1">When nobody speaks</h3>
+				<p class="text-xs text-gray-500 mb-3">
+					A recording left running after the meeting stops by itself: when nobody has spoken on any source (microphone or call audio) for this long, you are told, and two minutes later it stops. Speech, not sound, counts: background noise or music without voices does not keep it going. The silent end is left out of what is saved, up to a minute after the last speech. "Keep recording" on the notice keeps it going until you stop it.
+				</p>
+				<label class="block max-w-xs">
+					<span class={labelClass}>Minutes without speech (0 = never stop)</span>
+					<input type="number" min="0" max="240" bind:value={form.auto_stop_silence_minutes} disabled={locked('auto_stop_silence_minutes')} class={inputClass} />
+				</label>
 			</section>
 
 			<!-- Live -->

@@ -205,3 +205,16 @@ def test_consent_is_asked_only_when_the_setting_says_so(settings):
     assert not consent_required(c)  # a team server chooses for itself
     settings.require_consent = True
     assert consent_required(c)
+
+
+def test_a_stop_is_announced_to_every_window(client, ctx, fake_pipewire, monkeypatch):
+    started = _start(client, sources=("mic",))
+    sid = started["session_id"]
+    events = []
+    publish = ctx.bus.publish
+    monkeypatch.setattr(ctx.bus, "publish", lambda e: (events.append(e), publish(e)))
+    r = client.post(f"/api/audio/stop/{sid}", json={"transcribe": False})
+    assert r.status_code == 200
+    (stopped,) = [e for e in events if e["type"] == "recording_stopped"]
+    assert stopped["session_id"] == sid and stopped["reason"] == "stop"
+    assert stopped["job_id"] == r.json()["job_id"] and stopped["will_transcribe"] is False

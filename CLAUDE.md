@@ -846,6 +846,14 @@ Panel: components/CopilotBoard.svelte (Now, watch-for chips, topics with points 
 compact when the copilot writes the notes). A meeting type's `board_sections` and `watch_for` shape it (`seed_watch`,
 the `seen` op; seen subjects go into the notes under `### Watch for`, never-seen ones into the summary hint).
 
+Stopping on silence (unreleased, docs/plans/2026-12-09-silence-auto-stop.md): every recording, started by hand too, is watched
+for SPEECH (Silero, audio/silence_watch.py, in routes/audio.py `_stream_levels`), not level: a speech second counts only as the
+5th within 30 s on any source (Silero fires on stray noise seconds). After `auto_stop_silence_minutes` (10) without it:
+`silence_warning`, an amber notice (Keep recording = no silence stop for that recording, `POST /api/audio/keep/{id}`), and two
+minutes of recording later `stop_active(reason="silence")` with `RecordingSession.keep_seconds`: the encoder (`convert_to_opus`
+`seconds`) cuts each source one minute after the last speech, before anything is sealed. No Silero: never stops. The window's
+old level rule for auto-started recordings is gone. Replayed over the library: no real meeting warned at 10 minutes.
+
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 
 Frontend package manager: pnpm is pinned via `packageManager` (corepack). If `pnpm` complains
