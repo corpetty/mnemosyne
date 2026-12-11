@@ -13,6 +13,7 @@
 	import BackupSettings from './BackupSettings.svelte';
 	import VirtualMicCard from './VirtualMicCard.svelte';
 	import ObsidianExportAll from './ObsidianExportAll.svelte';
+	import ExportTemplatesSettings from './ExportTemplatesSettings.svelte';
 	import MeetingTypesSettings from './MeetingTypesSettings.svelte';
 	import { calendarState } from '$lib/stores/calendar.svelte.js';
 	import { checkGitHub, checkIntegration, getIndexStatus, listDesktopCalendars, rebuildIndex } from '$lib/api/backend.js';
@@ -1276,6 +1277,7 @@
 						<span class="text-sm text-gray-300">Export to Obsidian automatically after each summary (overwrites that session's note)</span>
 					</label>
 					<ObsidianExportAll />
+					<div class="col-span-2"><ExportTemplatesSettings /></div>
 					<label>
 						<span class={labelClass}>Weekly digest</span>
 						<select bind:value={form.digest_weekday} disabled={locked('digest_weekday')} class={inputClass}>

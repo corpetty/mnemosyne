@@ -1159,6 +1159,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/export/templates/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Template
+         * @description Does an export template compile (Settings, while it is edited).
+         */
+        post: operations["check_template_api_export_templates_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/templates/starters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Template Starters
+         * @description Example templates to copy from (services/export_templates.py STARTERS).
+         */
+        get: operations["template_starters_api_export_templates_starters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/glossary/corrections": {
         parameters: {
             query?: never;
@@ -6679,6 +6719,28 @@ export interface components {
             path: string;
         };
         /**
+         * ExportTemplate
+         * @description A person's own layout for exporting a meeting (services/export_templates.py): Jinja2 in its
+         *     sandbox over the meeting's fields and its rendered parts.
+         */
+        ExportTemplate: {
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /**
+             * Extension
+             * @default md
+             * @enum {string}
+             */
+            extension: "md" | "txt";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * ExternalNotes
          * @description Notes another assistant wrote about the meeting (Gemini in Google Meet, Zoom AI
          *     Companion, Otter, Teams Copilot...). The summary uses them to fill gaps; the transcript
@@ -7374,6 +7436,11 @@ export interface components {
             parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
             /** Session Ids */
             session_ids: string[];
+            /**
+             * Template
+             * @default
+             */
+            template: string;
             transcript?: components["schemas"]["TranscriptOptions"];
         };
         /** MarkdownExport */
@@ -7392,6 +7459,13 @@ export interface components {
             obsidian: boolean;
             /** Parts */
             parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /** Template Body */
+            template_body?: string | null;
             transcript?: components["schemas"]["TranscriptOptions"];
         };
         /** Me */
@@ -9033,6 +9107,11 @@ export interface components {
             path: string;
             /** Session Ids */
             session_ids: string[];
+            /**
+             * Template
+             * @default
+             */
+            template: string;
             transcript?: components["schemas"]["TranscriptOptions"];
         };
         /** SaveMarkdownRequest */
@@ -9046,6 +9125,13 @@ export interface components {
             parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
             /** Path */
             path: string;
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /** Template Body */
+            template_body?: string | null;
             transcript?: components["schemas"]["TranscriptOptions"];
         };
         /** SavePublicationFileRequest */
@@ -9509,6 +9595,8 @@ export interface components {
             echo_similarity?: number | null;
             /** Embedding Model */
             embedding_model?: string | null;
+            /** Export Templates */
+            export_templates?: components["schemas"]["ExportTemplate"][] | null;
             /** Github Labels */
             github_labels?: string | null;
             /** Github Repo */
@@ -9834,6 +9922,8 @@ export interface components {
             encrypt_at_rest: boolean;
             /** Encryption Check */
             encryption_check: string;
+            /** Export Templates */
+            export_templates: components["schemas"]["ExportTemplate"][];
             /** Github Labels */
             github_labels: string;
             /** Github Repo */
@@ -11668,6 +11758,23 @@ export interface components {
             tailscale_error: string;
             /** Tailscale Name */
             tailscale_name: string;
+        };
+        /** TemplateCheck */
+        TemplateCheck: {
+            /** Body */
+            body: string;
+        };
+        /** TemplateCheckResult */
+        TemplateCheckResult: {
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /** Line */
+            line: number | null;
+            /** Ok */
+            ok: boolean;
         };
         /** Thread */
         Thread: {
@@ -14261,6 +14368,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+        };
+    };
+    check_template_api_export_templates_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateCheckResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    template_starters_api_export_templates_starters_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportTemplate"][];
                 };
             };
         };
