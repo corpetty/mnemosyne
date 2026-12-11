@@ -327,3 +327,120 @@ def test_the_vault_note_gets_the_own_notes_only(client, ctx, tmp_path):
     (note,) = (vault / "notes").glob("*.md")
     text = note.read_text()
     assert "My own note" in text and "A summary line" not in text
+
+
+def _parts_meeting(ctx) -> str:
+    from mnemosyne.models.session import ActionItem, SummaryData
+
+    session = ctx.repo.save(
+        Session(
+            name="Roadmap",
+            created_at=datetime(2026, 12, 10, 9, 0),
+            participants=["Ada"],
+            transcript=[TranscriptSegment(text="We ship Friday.", speaker="Ada", start=5, end=7)],
+        )
+    )
+    data = SummaryData(
+        decisions=["Ship Friday"],
+        decision_ids=["d1"],
+        action_items=[ActionItem(text="Write the notes", owner="Ada", id="a1")],
+        open_questions=["Who tests?"],
+    )
+    ctx.sessions.set_summary(session.id, "We planned the release.", data)
+    ctx.sessions.update_notes(session.id, "Remember the changelog\n")
+    return session.id
+
+
+def test_markdown_parts_keep_only_the_chosen_ones(client, ctx):
+    sid = _parts_meeting(ctx)
+    resp = client.post(
+        f"/api/sessions/{sid}/export/markdown", json={"parts": ["notes", "action_items"]}
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    md = body["markdown"]
+    assert body["filename"] == "2026-12-10-Roadmap.md"
+    assert md.startswith("# Roadmap\n")  # no frontmatter without "properties"
+    assert "## Notes" in md and "Remember the changelog" in md
+    assert "- [ ] Write the notes (Ada)" in md
+    for gone in (
+        "## Summary",
+        "## Decisions",
+        "## Open Questions",
+        "## Transcript",
+        "**Participants",
+    ):
+        assert gone not in md
+    assert "[[" not in md and "^m-" not in md  # plain markdown by default
+
+
+def test_markdown_parts_obsidian_style_and_everything(client, ctx):
+    from typing import get_args
+
+    from mnemosyne.api.routes.export import MarkdownPart
+    from mnemosyne.export.templates import PARTS
+
+    assert set(get_args(MarkdownPart)) == set(PARTS)
+    ctx.settings.obsidian_include_transcript = False  # the parts decide, not the vault setting
+    sid = _parts_meeting(ctx)
+    md = client.post(
+        f"/api/sessions/{sid}/export/markdown", json={"parts": list(PARTS), "obsidian": True}
+    ).json()["markdown"]
+    assert md.startswith("---\n")
+    for heading in ("## Summary", "## Decisions", "## Action Items", "## Open Questions",
+                    "## Notes", "## Transcript"):  # fmt: skip
+        assert heading in md
+    assert "[[Ada]]" in md and "^m-a1" in md
+
+
+def test_markdown_parts_reject_an_unknown_part(client, ctx):
+    sid = _parts_meeting(ctx)
+    resp = client.post(f"/api/sessions/{sid}/export/markdown", json={"parts": ["secrets"]})
+    assert resp.status_code == 422
+
+
+def test_markdown_save_writes_the_file(client, ctx, tmp_path):
+    sid = _parts_meeting(ctx)
+    target = tmp_path / "out.md"
+    resp = client.post(
+        f"/api/sessions/{sid}/export/markdown/save",
+        json={"parts": ["summary"], "path": str(target)},
+    )
+    assert resp.status_code == 200, resp.text
+    text = target.read_text(encoding="utf-8")
+    assert "We planned the release." in text and "## Notes" not in text
+    missing = client.post(
+        f"/api/sessions/{sid}/export/markdown/save",
+        json={"parts": ["summary"], "path": str(tmp_path / "nope" / "out.md")},
+    )
+    assert missing.status_code == 400
+
+
+def test_transcript_options():
+    from mnemosyne.export.templates import TranscriptStyle, transcript_lines
+
+    segs = [
+        {"speaker": "Ada", "start": 0, "end": 4, "text": "Hello."},
+        {"speaker": "Ada", "start": 4, "end": 8, "text": "Shall we start?"},
+        {"speaker": "Bo", "start": 70, "end": 75, "text": "Yes."},
+        {"speaker": "Ada", "start": 130, "end": 133, "text": "Done."},
+    ]
+    assert transcript_lines(segs)[0] == "**[00:00] Ada:** Hello.\n"
+    merged = transcript_lines(segs, TranscriptStyle(timestamps=False, merge=True))
+    assert merged == ["**Ada:** Hello. Shall we start?\n", "**Bo:** Yes.\n", "**Ada:** Done.\n"]
+    # A line still running at the start of the range is kept; one starting at its end is not.
+    ranged = transcript_lines(segs, TranscriptStyle(start=6, end=130))
+    assert ranged == ["**[00:04] Ada:** Shall we start?\n", "**[01:10] Bo:** Yes.\n"]
+
+
+def test_transcript_options_through_the_route(client, ctx):
+    sid = _parts_meeting(ctx)
+    url = f"/api/sessions/{sid}/export/markdown"
+    md = client.post(
+        url, json={"parts": ["transcript"], "transcript": {"timestamps": False}}
+    ).json()["markdown"]
+    assert "**Ada:** We ship Friday." in md
+    empty = client.post(url, json={"parts": ["transcript"], "transcript": {"start": 60}})
+    assert "## Transcript" not in empty.json()["markdown"]
+    bad = client.post(url, json={"parts": ["transcript"], "transcript": {"start": 9, "end": 3}})
+    assert bad.status_code == 422

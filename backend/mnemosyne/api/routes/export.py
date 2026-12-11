@@ -7,8 +7,10 @@ import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field, model_validator
 
 from ... import access
 from ...export.obsidian import ObsidianExporter
@@ -17,6 +19,7 @@ from ...models.base import ApiModel
 from ...models.session import ActionItem
 from ...services import history, host_scope, shared_with_me
 from ...services.vault_sync import write_note
+from ..auth import is_tunnelled
 from ..context import AppContext, get_ctx
 
 logger = logging.getLogger(__name__)
@@ -334,6 +337,126 @@ async def export_markdown(session_id: str, ctx: AppContext = Depends(get_ctx)):
             session
         )
     }
+
+
+# templates.PARTS, spelled out so the generated types list them (a test keeps them equal).
+MarkdownPart = Literal[
+    "properties",
+    "participants",
+    "summary",
+    "decisions",
+    "action_items",
+    "open_questions",
+    "agenda",
+    "resources",
+    "bookmarks",
+    "notes",
+    "other_notes",
+    "transcript",
+]
+
+
+class TranscriptOptions(ApiModel):
+    timestamps: bool = True  # [mm:ss] before each line
+    merge: bool = False  # consecutive lines of one speaker as one paragraph
+    start: float | None = Field(default=None, ge=0)  # seconds on the meeting's joined timeline
+    end: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _range(self):
+        if self.start is not None and self.end is not None and self.end <= self.start:
+            raise ValueError("The transcript range ends before it starts")
+        return self
+
+
+class MarkdownExportRequest(ApiModel):
+    parts: list[MarkdownPart]  # which parts of the meeting, written in the note's own order
+    obsidian: bool = False  # [[people]] / [[note]] links and block ids, as in the vault
+    transcript: TranscriptOptions = Field(default_factory=TranscriptOptions)
+
+
+class SaveMarkdownRequest(MarkdownExportRequest):
+    path: str  # where to write it, on this computer
+
+
+class MarkdownExport(ApiModel):
+    markdown: str
+    filename: str  # YYYY-MM-DD-<name>.md, as the vault note's
+
+
+def _download_resources(session) -> list[str]:
+    """The meeting's resources for a download: links as markdown links, files by title (their
+    bytes are not in a markdown file)."""
+    return [
+        f"[{a.title}]({a.url})" if a.kind == "link" else (a.title or a.filename or "file")
+        for a in session.assets
+    ]
+
+
+def render_download(
+    ctx: AppContext, session_id: str, body: MarkdownExportRequest
+) -> MarkdownExport:
+    """A meeting as one markdown file with only the chosen parts. Plain markdown unless
+    `obsidian`: then people, notes and meetings are [[links]] and items keep their block ids.
+    The live notes typed so far are folded in first. `redact_exports` applies as for the vault."""
+    from ...export.obsidian import ObsidianExporter, note_stem
+    from ...export.templates import TranscriptStyle
+    from ...services.shared_notes import fold_blocking
+
+    session = ctx.sessions.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.shared_from:
+        fold_blocking(ctx, session_id)
+        session = ctx.sessions.get_session(session_id) or session
+    st = ctx.settings
+    if body.obsidian:
+        exporter = build_exporter(ctx, st.obsidian_vault_path or ".", session)
+    else:
+        tags = [t.strip() for t in st.obsidian_tags.split(",") if t.strip()]
+        exporter = ObsidianExporter(
+            ".", tags=tags or None, link_people=False, redact=st.redact_exports
+        )
+    exporter.parts = body.parts
+    exporter.block_ids = body.obsidian
+    exporter.include_transcript = True  # the parts decide
+    t = body.transcript
+    exporter.transcript_style = TranscriptStyle(t.timestamps, t.merge, t.start, t.end)
+    markdown = exporter.render(session, _download_resources(session))
+    history.log_access(ctx, session_id, "exported")
+    return MarkdownExport(markdown=markdown, filename=f"{note_stem(session)}.md")
+
+
+@router.post("/sessions/{session_id}/export/markdown", response_model=MarkdownExport)
+async def export_markdown_parts(
+    session_id: str, body: MarkdownExportRequest, ctx: AppContext = Depends(get_ctx)
+):
+    """The meeting as a markdown file with the chosen parts (download, clipboard)."""
+    return await asyncio.to_thread(render_download, ctx, session_id, body)
+
+
+@router.post("/sessions/{session_id}/export/markdown/save")
+async def save_markdown(
+    session_id: str,
+    body: SaveMarkdownRequest,
+    request: Request,
+    ctx: AppContext = Depends(get_ctx),
+):
+    """Write the markdown file to a path the desktop app's save dialog chose (as a clip's save,
+    routes/clips.py). Only for a client on this computer: in server mode the path would be on
+    the server."""
+    if (
+        request.client is None
+        or request.client.host not in ("127.0.0.1", "::1", "testclient")
+        or is_tunnelled(request.scope)  # another computer through the link sidecar
+    ):
+        raise HTTPException(status_code=403, detail="Saving to a path only works on this computer")
+    made = await asyncio.to_thread(render_download, ctx, session_id, body)
+    target = Path(body.path).expanduser()
+    if not target.parent.is_dir():
+        raise HTTPException(status_code=400, detail="That folder does not exist")
+    await asyncio.to_thread(target.write_text, made.markdown, encoding="utf-8")
+    return {"path": str(target)}
 
 
 @router.post("/sessions/{session_id}/export/obsidian", response_model=ExportResponse)

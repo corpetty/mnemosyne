@@ -2540,7 +2540,33 @@ export interface paths {
          */
         get: operations["export_markdown_api_sessions__session_id__export_markdown_get"];
         put?: never;
-        post?: never;
+        /**
+         * Export Markdown Parts
+         * @description The meeting as a markdown file with the chosen parts (download, clipboard).
+         */
+        post: operations["export_markdown_parts_api_sessions__session_id__export_markdown_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/export/markdown/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Markdown
+         * @description Write the markdown file to a path the desktop app's save dialog chose (as a clip's save,
+         *     routes/clips.py). Only for a client on this computer: in server mode the path would be on
+         *     the server.
+         */
+        post: operations["save_markdown_api_sessions__session_id__export_markdown_save_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7257,6 +7283,24 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** MarkdownExport */
+        MarkdownExport: {
+            /** Filename */
+            filename: string;
+            /** Markdown */
+            markdown: string;
+        };
+        /** MarkdownExportRequest */
+        MarkdownExportRequest: {
+            /**
+             * Obsidian
+             * @default false
+             */
+            obsidian: boolean;
+            /** Parts */
+            parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
+            transcript?: components["schemas"]["TranscriptOptions"];
+        };
         /** Me */
         Me: {
             /** Cloud Models */
@@ -8876,6 +8920,19 @@ export interface components {
         SaveClipRequest: {
             /** Path */
             path: string;
+        };
+        /** SaveMarkdownRequest */
+        SaveMarkdownRequest: {
+            /**
+             * Obsidian
+             * @default false
+             */
+            obsidian: boolean;
+            /** Parts */
+            parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
+            /** Path */
+            path: string;
+            transcript?: components["schemas"]["TranscriptOptions"];
         };
         /** SavePublicationFileRequest */
         SavePublicationFileRequest: {
@@ -11581,6 +11638,23 @@ export interface components {
             } | null;
             /** State */
             state: string;
+        };
+        /** TranscriptOptions */
+        TranscriptOptions: {
+            /** End */
+            end?: number | null;
+            /**
+             * Merge
+             * @default false
+             */
+            merge: boolean;
+            /** Start */
+            start?: number | null;
+            /**
+             * Timestamps
+             * @default true
+             */
+            timestamps: boolean;
         };
         /** TranscriptSegment */
         "TranscriptSegment-Input": {
@@ -16637,6 +16711,76 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_markdown_parts_api_sessions__session_id__export_markdown_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkdownExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkdownExport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_markdown_api_sessions__session_id__export_markdown_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMarkdownRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
