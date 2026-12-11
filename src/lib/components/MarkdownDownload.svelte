@@ -33,6 +33,8 @@
 	const session = $derived(sessionState.activeSession);
 	const has = (key: MarkdownPart) => !!session && HAS[key](session);
 	const parts = $derived(session ? exportChoice.parts(has) : []);
+	// Something to export: a template, or at least one part this meeting has.
+	const ready = $derived(!!exportChoice.template || parts.length > 0);
 	const chapters = $derived(session?.summary_data?.chapters ?? []);
 
 	$effect(() => {
@@ -68,7 +70,8 @@
 		return {
 			parts,
 			obsidian: exportChoice.obsidian,
-			transcript: { timestamps: exportChoice.timestamps, merge: exportChoice.merge, ...span() }
+			transcript: { timestamps: exportChoice.timestamps, merge: exportChoice.merge, ...span() },
+			template: exportChoice.template
 		};
 	}
 
@@ -78,14 +81,15 @@
 	}
 
 	async function download() {
-		if (!session || !parts.length) return;
+		if (!session || !ready) return;
 		busy = true;
 		try {
 			const { isTauri } = await import('@tauri-apps/api/core');
 			if (isTauri() && connectionState.isLocal) {
 				const { save } = await import('@tauri-apps/plugin-dialog');
 				const name = (await make()).filename;
-				const path = await save({ defaultPath: name, filters: [{ name: 'Markdown', extensions: ['md'] }] });
+				const ext = name.split('.').pop() ?? 'md';
+				const path = await save({ defaultPath: name, filters: [{ name: ext === 'txt' ? 'Text' : 'Markdown', extensions: [ext] }] });
 				if (!path) return;
 				await saveMarkdownParts(session.id, { ...request(), path });
 				toastState.success(`Saved ${path}`);
@@ -107,7 +111,7 @@
 	}
 
 	async function copy(rich = false) {
-		if (!parts.length) return;
+		if (!ready) return;
 		busy = true;
 		try {
 			const { markdown } = await make();
@@ -206,21 +210,21 @@
 		<div class="flex items-center gap-2">
 			<button
 				onclick={download}
-				disabled={busy || !parts.length}
+				disabled={busy || !ready}
 				class="px-4 py-1.5 text-sm rounded bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium transition-colors"
 			>
 				Download .md
 			</button>
 			<button
 				onclick={() => copy()}
-				disabled={busy || !parts.length}
+				disabled={busy || !ready}
 				class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
 			>
 				Copy
 			</button>
 			<button
 				onclick={() => copy(true)}
-				disabled={busy || !parts.length}
+				disabled={busy || !ready}
 				title="Formatted, for pasting into a document, mail or chat"
 				class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
 			>
@@ -228,12 +232,12 @@
 			</button>
 			<button
 				onclick={togglePreview}
-				disabled={!parts.length}
+				disabled={!ready}
 				class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
 			>
 				{preview ? 'Hide preview' : 'Preview'}
 			</button>
-			{#if !parts.length}<span class="text-xs text-gray-500">Choose at least one part</span>{/if}
+			{#if !ready}<span class="text-xs text-gray-500">Choose at least one part</span>{/if}
 		</div>
 		{#if session.transcript.length}
 			<div class="flex flex-wrap items-center gap-2 text-xs text-gray-400" aria-label="Subtitles">

@@ -87,6 +87,16 @@ class TypeSection(BaseModel):
     prompt: str = ""  # what goes in it
 
 
+class ExportTemplate(BaseModel):
+    """A person's own layout for exporting a meeting (services/export_templates.py): Jinja2 in its
+    sandbox over the meeting's fields and its rendered parts."""
+
+    id: str
+    name: str
+    body: str = ""
+    extension: Literal["md", "txt"] = "md"
+
+
 class MeetingType(BaseModel):
     """A kind of meeting and its playbook (services/meeting_types.py, docs/plans/
     2026-12-07-meeting-type-playbooks.md): how it is recognized, what it prepares and what its
@@ -477,6 +487,8 @@ class Settings(BaseSettings):
     digest_hour: int = 17
 
     # Export
+    # Layouts for the markdown export (the Export tab, many meetings, destinations).
+    export_templates: list[ExportTemplate] = Field(default_factory=list)
     obsidian_vault_path: str = ""
     obsidian_subfolder: str = "meetings/mnemosyne"
     obsidian_tags: str = "meeting, mnemosyne"  # comma-separated
