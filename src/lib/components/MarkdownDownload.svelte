@@ -1,7 +1,16 @@
 <script lang="ts">
 	import { copyRich, copyText } from '$lib/app/clipboard.js';
 	import { openExternal } from '$lib/app/diagnostics.js';
-	import { exportMarkdownParts, exportSubtitles, getNotionState, saveMarkdownParts, saveSubtitles, sendToNotion } from '$lib/api/backend.js';
+	import {
+		exportMarkdownParts,
+		exportSubtitles,
+		getGoogleDocState,
+		getNotionState,
+		saveMarkdownParts,
+		saveSubtitles,
+		sendToGoogleDocs,
+		sendToNotion
+	} from '$lib/api/backend.js';
 	import { connectionState } from '$lib/stores/connection.svelte.js';
 	import { exportChoice } from '$lib/stores/exportChoice.svelte.js';
 	import { sessionState } from '$lib/stores/session.svelte.js';
@@ -139,28 +148,35 @@
 
 	let speakers = $state(true);
 
-	// Notion: the page this meeting went to, when it was sent before.
+	// Destinations: where this meeting went before (its page or Doc), when it was sent.
 	let notionUrl = $state('');
+	let googleUrl = $state('');
 	$effect(() => {
 		const id = session?.id;
 		notionUrl = '';
+		googleUrl = '';
+		const mine = () => sessionState.activeSession?.id === id;
 		if (id && exportChoice.notionReady)
 			getNotionState(id)
-				.then((s) => {
-					if (sessionState.activeSession?.id === id) notionUrl = s.url;
-				})
+				.then((s) => mine() && (notionUrl = s.url))
+				.catch(() => {});
+		if (id && exportChoice.googleReady)
+			getGoogleDocState(id)
+				.then((s) => mine() && (googleUrl = s.url))
 				.catch(() => {});
 	});
 
-	async function toNotion() {
+	async function sendTo(where: 'notion' | 'google') {
 		if (!session) return;
+		const name = where === 'notion' ? 'Notion' : 'Google Docs';
 		busy = true;
 		try {
-			const r = await sendToNotion(session.id);
-			notionUrl = r.url;
-			toastState.success(r.created ? 'Sent to Notion as a new page' : 'Notion page updated');
+			const r = where === 'notion' ? await sendToNotion(session.id) : await sendToGoogleDocs(session.id);
+			if (where === 'notion') notionUrl = r.url;
+			else googleUrl = r.url;
+			toastState.success(r.created ? `Sent to ${name}` : `Updated in ${name}`);
 		} catch (e) {
-			toastState.error(e instanceof Error ? e.message.replace(/^\d+: /, '') : 'Could not send it to Notion');
+			toastState.error(e instanceof Error ? e.message.replace(/^\d+: /, '') : `Could not send it to ${name}`);
 		} finally {
 			busy = false;
 		}
@@ -268,13 +284,23 @@
 			</button>
 			{#if !ready}<span class="text-xs text-gray-500">Choose at least one part</span>{/if}
 		</div>
-		{#if exportChoice.notionReady}
-			<div class="flex flex-wrap items-center gap-2 text-xs text-gray-400" aria-label="Notion">
-				<button onclick={toNotion} disabled={busy} class="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">
-					{notionUrl ? 'Update in Notion' : 'Send to Notion'}
-				</button>
-				{#if notionUrl}
-					<button onclick={() => openExternal(notionUrl)} class="text-indigo-400 hover:text-indigo-300">Open the page</button>
+		{#if exportChoice.notionReady || exportChoice.googleReady}
+			<div class="flex flex-wrap items-center gap-2 text-xs text-gray-400" aria-label="Send to">
+				{#if exportChoice.notionReady}
+					<button onclick={() => sendTo('notion')} disabled={busy} class="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">
+						{notionUrl ? 'Update in Notion' : 'Send to Notion'}
+					</button>
+					{#if notionUrl}
+						<button onclick={() => openExternal(notionUrl)} class="text-indigo-400 hover:text-indigo-300">Open the page</button>
+					{/if}
+				{/if}
+				{#if exportChoice.googleReady}
+					<button onclick={() => sendTo('google')} disabled={busy} class="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">
+						{googleUrl ? 'Update in Google Docs' : 'Send to Google Docs'}
+					</button>
+					{#if googleUrl}
+						<button onclick={() => openExternal(googleUrl)} class="text-indigo-400 hover:text-indigo-300">Open the Doc</button>
+					{/if}
 				{/if}
 				<span class="text-gray-600">What goes in is set in Settings · Notes.</span>
 			</div>

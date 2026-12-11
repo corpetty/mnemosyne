@@ -31,6 +31,8 @@ dependencies = [
     "psutil>=7.0",
     # Export templates (services/export_templates.py), in Jinja2's sandbox.
     "jinja2>=3.1",
+    # Google Docs export (services/google_docs.py): the markdown as HTML for Drive to convert.
+    "markdown-it-py>=3.0",
 ]
 
 [project.optional-dependencies]

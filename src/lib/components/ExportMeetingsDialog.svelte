@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { focusOnMount } from '$lib/app/focus.js';
 	import { copyRich, copyText } from '$lib/app/clipboard.js';
-	import { exportManyMarkdown, saveManyMarkdown, sendManyToNotion } from '$lib/api/backend.js';
+	import { exportManyMarkdown, saveManyMarkdown, sendManyToGoogleDocs, sendManyToNotion } from '$lib/api/backend.js';
 	import { waitForJob } from '$lib/app/voiceRecording.js';
 	import { connectionState } from '$lib/stores/connection.svelte.js';
 	import { exportChoice } from '$lib/stores/exportChoice.svelte.js';
@@ -114,17 +114,19 @@
 		}
 	}
 
-	async function toNotion() {
+	async function sendTo(where: 'notion' | 'google') {
+		const name = where === 'notion' ? 'Notion' : 'Google Docs';
 		busy = true;
 		try {
-			const job = await waitForJob(await sendManyToNotion([...picked]));
+			const ids = [...picked];
+			const job = await waitForJob(await (where === 'notion' ? sendManyToNotion(ids) : sendManyToGoogleDocs(ids)));
 			const r = job.result as { sent?: number; failed?: number; errors?: string[] } | null;
-			if (job.status !== 'completed') throw new Error(job.error ?? 'Could not send them to Notion');
-			if (r?.failed) toastState.error(`Sent ${r.sent} to Notion, ${r.failed} failed: ${r.errors?.[0] ?? ''}`);
-			else toastState.success(`Sent ${r?.sent ?? 0} meetings to Notion`);
+			if (job.status !== 'completed') throw new Error(job.error ?? `Could not send them to ${name}`);
+			if (r?.failed) toastState.error(`Sent ${r.sent} to ${name}, ${r.failed} failed: ${r.errors?.[0] ?? ''}`);
+			else toastState.success(`Sent ${r?.sent ?? 0} meetings to ${name}`);
 			close();
 		} catch (e) {
-			toastState.error(e instanceof Error ? e.message : 'Could not send them to Notion');
+			toastState.error(e instanceof Error ? e.message : `Could not send them to ${name}`);
 		} finally {
 			busy = false;
 		}
@@ -193,12 +195,22 @@
 			<button onclick={() => copy(true)} disabled={busy || !picked.size || !ready} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy as rich text</button>
 			{#if exportChoice.notionReady}
 				<button
-					onclick={toNotion}
+					onclick={() => sendTo('notion')}
 					disabled={busy || !picked.size}
 					title="One page each, with what Settings · Notes says goes in"
 					class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
 				>
 					Send to Notion
+				</button>
+			{/if}
+			{#if exportChoice.googleReady}
+				<button
+					onclick={() => sendTo('google')}
+					disabled={busy || !picked.size}
+					title="One Doc each, with what Settings · Notes says goes in"
+					class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
+				>
+					Send to Google Docs
 				</button>
 			{/if}
 			<button onclick={close} class="ml-auto px-3 py-1.5 text-sm text-gray-400 hover:text-gray-200">Cancel</button>

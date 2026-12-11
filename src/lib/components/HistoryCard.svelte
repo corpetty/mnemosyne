@@ -207,6 +207,10 @@
 				const who = (d.contacts as string[] | undefined)?.join(', ');
 				return `${d.created ? 'Sent to' : 'Updated in'} HubSpot${who ? ` for ${who}` : ''}${d.auto ? ' after the summary' : ''}`;
 			}
+			case 'notion_sent':
+				return `${d.created ? 'Sent to' : 'Updated in'} Notion`;
+			case 'google_docs_sent':
+				return `${d.created ? 'Sent to' : 'Updated in'} Google Docs`;
 			case 'hubspot_failed':
 				return `HubSpot${d.auto ? ' (after the summary)' : ''}: ${d.error}`;
 			case 'audio_deleted':

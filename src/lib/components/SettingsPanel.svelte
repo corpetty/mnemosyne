@@ -15,6 +15,7 @@
 	import ObsidianExportAll from './ObsidianExportAll.svelte';
 	import ExportTemplatesSettings from './ExportTemplatesSettings.svelte';
 	import NotionSettings from './NotionSettings.svelte';
+	import GoogleDocsSettings from './GoogleDocsSettings.svelte';
 	import MeetingTypesSettings from './MeetingTypesSettings.svelte';
 	import { calendarState } from '$lib/stores/calendar.svelte.js';
 	import { checkGitHub, checkIntegration, getIndexStatus, listDesktopCalendars, rebuildIndex } from '$lib/api/backend.js';
@@ -1299,6 +1300,8 @@
 			</section>
 
 			<NotionSettings />
+
+			<GoogleDocsSettings />
 
 			<!-- GitHub -->
 			<section>
