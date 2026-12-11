@@ -277,8 +277,8 @@ def render_meeting_note(
     fm.append("---")
 
     sections: list[str] = ["\n".join(fm), "", f"# {title}\n"]
-    if "properties" not in wanted:
-        sections = [f"# {title}\n"]
+    if "properties" not in wanted:  # the date is said under the title instead
+        sections = [f"# {title}\n", f"_{date.strftime('%Y-%m-%d %H:%M')}_\n"]
 
     if participants and "participants" in wanted:
         sections.append("**Participants:** " + ", ".join(person(p) for p in participants) + "\n")

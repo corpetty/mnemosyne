@@ -1861,6 +1861,24 @@ past `start` and begin before `end` (422 when `end <= start`). The Export tab's 
 The same body plus `path`: writes that file there (the desktop app's save dialog). Only from this
 computer (403 otherwise, as a clip's save); 400 when the folder does not exist.
 
+### `POST /api/sessions/{session_id}/export/subtitles`
+
+Body `{"format": "srt" | "vtt", "speakers": true}`. The transcript as subtitles, one cue per line on
+the meeting's joined timeline (all parts), `Speaker: text` unless `speakers` is false; a line
+without length lasts one second. `redact_exports` applies. Answers `{text, filename}`; 409 without
+a transcript. `…/subtitles/save` with `path` writes it (this computer only, as above).
+
+### `POST /api/export/markdown`
+
+Body `{"session_ids": [...], "parts": [...], "obsidian": false, "transcript": {"timestamps": true,
+"merge": false}, "format": "combined" | "zip"}`. Several meetings, oldest first, as the file
+itself (`X-Filename` and `content-disposition` name it, `meetings-<first day>[-to-<last day>]`):
+`combined` is one markdown file, each meeting under its `# title` with its date and no
+frontmatter, separated by `---`; `zip` holds one file per meeting as the single download writes
+it (`(2)` after a repeated name). A transcript range is ignored. Meetings the caller cannot read
+and meetings shared with them are left out; 404 when none is left. `/api/export/markdown/save`
+with `path` writes it (this computer only). The "Export meetings" dialog (Export tab, Ctrl+K).
+
 ### `POST /api/sessions/{session_id}/export/obsidian`
 
 Writes `<vault>/<subfolder>/YYYY-MM-DD-<name>.md` using the configured vault. The note has YAML

@@ -14,6 +14,8 @@ class UiState {
   sidebarCollapsed = $state(false);
   /** The Ctrl+K command palette, and what it asked other views to open. */
   paletteOpen = $state(false);
+  /** The "Export meetings" dialog (several meetings as markdown). */
+  exportMeetingsOpen = $state(false);
   /** Quit was asked for while recording (window closed, tray Quit): the quit dialog. */
   quitAsk = $state(false);
   quitSaving = $state(false);

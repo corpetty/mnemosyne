@@ -89,6 +89,7 @@ def create_app(settings: Settings | None = None, keystore=None) -> FastAPI:
         allow_origins=["*"],
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Filename"],  # a download's name (routes/export.py), read by the window
     )
 
     @app.exception_handler(access.Forbidden)

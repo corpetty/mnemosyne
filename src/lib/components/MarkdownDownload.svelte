@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { copyText } from '$lib/app/clipboard.js';
-	import { exportMarkdownParts, saveMarkdownParts } from '$lib/api/backend.js';
+	import { copyRich, copyText } from '$lib/app/clipboard.js';
+	import { exportMarkdownParts, exportSubtitles, saveMarkdownParts, saveSubtitles } from '$lib/api/backend.js';
 	import { connectionState } from '$lib/stores/connection.svelte.js';
 	import { exportChoice } from '$lib/stores/exportChoice.svelte.js';
 	import { sessionState } from '$lib/stores/session.svelte.js';
@@ -106,11 +106,13 @@
 		}
 	}
 
-	async function copy() {
+	async function copy(rich = false) {
 		if (!parts.length) return;
 		busy = true;
 		try {
-			await copyText((await make()).markdown, 'Copied as markdown');
+			const { markdown } = await make();
+			if (rich) await copyRich(markdown, 'Copied as rich text');
+			else await copyText(markdown, 'Copied as markdown');
 		} catch (e) {
 			toastState.error(e instanceof Error ? e.message : 'Could not make the markdown');
 		} finally {
@@ -127,6 +129,36 @@
 			preview = (await make()).markdown;
 		} catch (e) {
 			toastState.error(e instanceof Error ? e.message : 'Could not make the preview');
+		}
+	}
+
+	let speakers = $state(true);
+
+	async function subtitles(format: 'srt' | 'vtt') {
+		if (!session) return;
+		busy = true;
+		try {
+			const { isTauri } = await import('@tauri-apps/api/core');
+			const made = await exportSubtitles(session.id, { format, speakers });
+			if (isTauri() && connectionState.isLocal) {
+				const { save } = await import('@tauri-apps/plugin-dialog');
+				const path = await save({ defaultPath: made.filename, filters: [{ name: 'Subtitles', extensions: [format] }] });
+				if (!path) return;
+				await saveSubtitles(session.id, { format, speakers, path });
+				toastState.success(`Saved ${path}`);
+			} else {
+				const a = document.createElement('a');
+				a.href = URL.createObjectURL(new Blob([made.text], { type: 'text/plain;charset=utf-8' }));
+				a.download = made.filename;
+				document.body.appendChild(a);
+				a.click();
+				a.remove();
+				setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+			}
+		} catch (e) {
+			toastState.error(e instanceof Error ? e.message : 'Could not make the subtitles');
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -180,11 +212,19 @@
 				Download .md
 			</button>
 			<button
-				onclick={copy}
+				onclick={() => copy()}
 				disabled={busy || !parts.length}
 				class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
 			>
 				Copy
+			</button>
+			<button
+				onclick={() => copy(true)}
+				disabled={busy || !parts.length}
+				title="Formatted, for pasting into a document, mail or chat"
+				class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
+			>
+				Copy as rich text
 			</button>
 			<button
 				onclick={togglePreview}
@@ -195,6 +235,17 @@
 			</button>
 			{#if !parts.length}<span class="text-xs text-gray-500">Choose at least one part</span>{/if}
 		</div>
+		{#if session.transcript.length}
+			<div class="flex flex-wrap items-center gap-2 text-xs text-gray-400" aria-label="Subtitles">
+				<span class="text-gray-500">Transcript as subtitles:</span>
+				<button onclick={() => subtitles('srt')} disabled={busy} class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">.srt</button>
+				<button onclick={() => subtitles('vtt')} disabled={busy} class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">.vtt</button>
+				<label class="flex items-center gap-1.5">
+					<input type="checkbox" bind:checked={speakers} class="accent-indigo-500" />
+					Speaker names
+				</label>
+			</div>
+		{/if}
 		{#if preview}
 			<pre class="max-h-96 overflow-auto text-[11px] leading-4 text-gray-400 bg-gray-900 border border-gray-800 rounded p-3 whitespace-pre-wrap">{preview}</pre>
 		{/if}

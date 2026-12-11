@@ -444,3 +444,84 @@ def test_transcript_options_through_the_route(client, ctx):
     assert "## Transcript" not in empty.json()["markdown"]
     bad = client.post(url, json={"parts": ["transcript"], "transcript": {"start": 9, "end": 3}})
     assert bad.status_code == 422
+
+
+def test_subtitles_srt_and_vtt():
+    from mnemosyne.export.subtitles import subtitles
+
+    segs = [
+        TranscriptSegment(text="Later  line", speaker="Bo", start=3725.5, end=3727),
+        TranscriptSegment(text="a < b", speaker="Ada", start=1.25, end=1.25),
+    ]
+    srt = subtitles(segs, "srt")
+    assert srt.startswith("1\n00:00:01,250 --> 00:00:02,250\nAda: a < b\n\n2\n01:02:05,500")
+    assert "Bo: Later line" in srt
+    vtt = subtitles(segs, "vtt", speakers=False)
+    assert vtt.startswith("WEBVTT\n\n00:00:01.250 --> 00:00:02.250\na &lt; b\n")
+
+
+def test_subtitles_route(client, ctx, tmp_path):
+    sid = _parts_meeting(ctx)
+    body = client.post(f"/api/sessions/{sid}/export/subtitles", json={"format": "vtt"}).json()
+    assert body["filename"] == "2026-12-10-Roadmap.vtt"
+    assert "00:00:05.000 --> 00:00:07.000\nAda: We ship Friday." in body["text"]
+    empty = ctx.repo.save(Session(name="Quiet"))
+    assert client.post(f"/api/sessions/{empty.id}/export/subtitles", json={}).status_code == 409
+    target = tmp_path / "x.srt"
+    saved = client.post(f"/api/sessions/{sid}/export/subtitles/save", json={"path": str(target)})
+    assert saved.status_code == 200 and target.read_text().startswith("1\n00:00:05,000")
+
+
+def test_many_meetings_combined_and_zip(client, ctx, tmp_path):
+    import io
+    import zipfile
+
+    first = _parts_meeting(ctx)
+    second = ctx.repo.save(Session(name="Roadmap", created_at=datetime(2026, 12, 10, 15, 0)))
+    ctx.sessions.update_notes(second.id, "Afternoon notes\n")
+    shared = ctx.repo.save(Session(name="Theirs", created_at=datetime(2026, 12, 10, 12, 0)))
+    with ctx.repo._lock:
+        ctx.repo._conn.execute(
+            "UPDATE sessions SET shared_from=? WHERE id=?", ("ab" * 32, shared.id)
+        )
+    ids = [second.id, first, shared.id, "missing"]
+    resp = client.post(
+        "/api/export/markdown", json={"session_ids": ids, "parts": ["properties", "notes"]}
+    )
+    assert resp.status_code == 200, resp.text
+    assert "meetings-2026-12-10.md" in resp.headers["content-disposition"]
+    text = resp.text
+    assert "---\ntitle" not in text  # no frontmatter in the middle of a file
+    assert text.index("Remember the changelog") < text.index("Afternoon notes")  # oldest first
+    assert "\n---\n" in text and "Theirs" not in text
+    assert "_2026-12-10 09:00_" in text  # the date under each title
+
+    z = client.post(
+        "/api/export/markdown",
+        json={"session_ids": ids, "parts": ["notes"], "format": "zip"},
+    )
+    assert z.headers["content-type"] == "application/zip"
+    names = sorted(zipfile.ZipFile(io.BytesIO(z.content)).namelist())
+    assert names == ["2026-12-10-Roadmap (2).md", "2026-12-10-Roadmap.md"]
+
+    target = tmp_path / "all.zip"
+    saved = client.post(
+        "/api/export/markdown/save",
+        json={"session_ids": ids, "parts": ["notes"], "format": "zip", "path": str(target)},
+    )
+    assert saved.status_code == 200 and zipfile.is_zipfile(target)
+    none = client.post(
+        "/api/export/markdown", json={"session_ids": ["missing"], "parts": ["notes"]}
+    )
+    assert none.status_code == 404
+
+
+def test_the_window_may_read_the_file_name(client, ctx):
+    sid = _parts_meeting(ctx)
+    resp = client.post(
+        "/api/export/markdown",
+        json={"session_ids": [sid], "parts": ["notes"]},
+        headers={"Origin": "tauri://localhost"},
+    )
+    assert resp.headers["x-filename"] == "meetings-2026-12-10.md"
+    assert "x-filename" in resp.headers["access-control-expose-headers"].lower()
