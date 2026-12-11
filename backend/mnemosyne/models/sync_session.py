@@ -30,7 +30,7 @@ from .transcript import TranscriptSegment
 NEVER_SENT_EVENTS = frozenset(
     {"viewed", "played", "exported", "interrupted", "capture_problem", "capture_ok"}
 )
-NEVER_SENT_PREFIXES = ("recover_", "hubspot_", "notion_")
+NEVER_SENT_PREFIXES = ("recover_", "hubspot_", "notion_", "google_docs_")
 
 
 def event_travels(kind: str) -> bool:

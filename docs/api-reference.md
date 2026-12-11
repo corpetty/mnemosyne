@@ -1897,6 +1897,31 @@ the page or database shared with it), `notion_template` (a template's id) or els
 - `POST /api/export/notion` `{session_ids}` → a `notion_export` job, result `{sent, failed, total,
   errors}`.
 
+### Google Docs
+
+Settings `google_client_id` and `google_client_secret` (an OAuth client of type "Desktop app"; the
+secret is kept as a secret), `google_docs_folder_name` (default "Mnemosyne meetings"),
+`google_docs_template` or else `google_docs_parts`; the sign-in writes `google_refresh_token`
+(secret), `google_account` and, on the first send, `google_docs_folder_id`. All personal; the routes
+take `require_owner_channel` (services/google_docs.py). Scope `drive.file` (only files the app made)
+plus `openid email`.
+
+- `GET /api/export/google/status` → `{configured, connected, account, signing_in}`.
+- `POST /api/export/google/connect` → `{auth_url}`: open it in the browser. PKCE; Google comes back to
+  a one-shot listener on a random loopback port, which trades the code and answers the browser tab.
+  This computer only (403 through the tunnel or the team port); 409 without a client id. A sign-in
+  not finished in 10 minutes is dropped.
+- `POST /api/export/google/disconnect` → status: forgets the account (and revokes it, best effort).
+- `POST /api/sessions/{id}/export/google-docs` → `{url, created}`. The markdown is rendered as HTML
+  (task boxes as ☐ / ☑, raw HTML in it shown as text) and uploaded with the Google Docs type into the
+  app's folder (made again when it is in the trash). Sending again uploads into the same file, so the
+  Doc keeps its link; a trashed Doc is made again. State in `sessions.crm["google_docs"]`; history
+  `google_docs_sent` (never synced). 409 when not connected or for a meeting shared with you; 502
+  with Google's reason ("connect the account again" when the sign-in was revoked).
+- `GET /api/sessions/{id}/export/google-docs` → `{file_id, url, pushed_at}`.
+- `POST /api/export/google-docs` `{session_ids}` → a `google_docs_export` job, result `{sent, failed,
+  total, errors}`.
+
 ### `POST /api/sessions/{session_id}/export/subtitles`
 
 Body `{"format": "srt" | "vtt", "speakers": true}`. The transcript as subtitles, one cue per line on

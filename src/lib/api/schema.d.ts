@@ -1096,6 +1096,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/export/google-docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Many To Google Docs
+         * @description Several meetings to Google Docs, one Doc each, as a `google_docs_export` job; its result is
+         *     {sent, failed, total, errors}.
+         */
+        post: operations["send_many_to_google_docs_api_export_google_docs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/google/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Google Connect
+         * @description Start signing in. Only from this computer: the browser must reach its loopback port.
+         */
+        post: operations["google_connect_api_export_google_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/google/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Google Disconnect */
+        post: operations["google_disconnect_api_export_google_disconnect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/google/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Google Status */
+        get: operations["google_status_api_export_google_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export/markdown": {
         parameters: {
             query?: never;
@@ -2643,6 +2718,27 @@ export interface paths {
         get: operations["hubspot_matches_api_sessions__session_id__crm_hubspot_matches_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/export/google-docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Google Docs State */
+        get: operations["google_docs_state_api_sessions__session_id__export_google_docs_get"];
+        put?: never;
+        /**
+         * Send To Google Docs
+         * @description The meeting as a Google Doc: made the first time, its content replaced after.
+         */
+        post: operations["send_to_google_docs_api_sessions__session_id__export_google_docs_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6851,6 +6947,61 @@ export interface components {
             /** Heard */
             heard: string;
         };
+        /** GoogleConnect */
+        GoogleConnect: {
+            /** Auth Url */
+            auth_url: string;
+        };
+        /** GoogleDocResult */
+        GoogleDocResult: {
+            /** Created */
+            created: boolean;
+            /** Url */
+            url: string;
+        };
+        /**
+         * GoogleDocState
+         * @description What a meeting became in Google Docs (sessions.crm under "google_docs").
+         */
+        GoogleDocState: {
+            /**
+             * File Id
+             * @default
+             */
+            file_id: string;
+            /**
+             * Pushed At
+             * @default
+             */
+            pushed_at: string;
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+        };
+        /** GoogleManyRequest */
+        GoogleManyRequest: {
+            /** Session Ids */
+            session_ids: string[];
+        };
+        /** GoogleStatus */
+        GoogleStatus: {
+            /**
+             * Account
+             * @default
+             */
+            account: string;
+            /** Configured */
+            configured: boolean;
+            /** Connected */
+            connected: boolean;
+            /**
+             * Signing In
+             * @default false
+             */
+            signing_in: boolean;
+        };
         /** GuestRoom */
         GuestRoom: {
             /** Created At */
@@ -9720,6 +9871,22 @@ export interface components {
             glossary?: string | null;
             /** Glossary Llm Correct */
             glossary_llm_correct?: boolean | null;
+            /** Google Account */
+            google_account?: string | null;
+            /** Google Client Id */
+            google_client_id?: string | null;
+            /** Google Client Secret */
+            google_client_secret?: string | null;
+            /** Google Docs Folder Id */
+            google_docs_folder_id?: string | null;
+            /** Google Docs Folder Name */
+            google_docs_folder_name?: string | null;
+            /** Google Docs Parts */
+            google_docs_parts?: string[] | null;
+            /** Google Docs Template */
+            google_docs_template?: string | null;
+            /** Google Refresh Token */
+            google_refresh_token?: string | null;
             /** Gpu Support */
             gpu_support?: string | null;
             /** Guest Host */
@@ -10055,6 +10222,22 @@ export interface components {
             glossary: string;
             /** Glossary Llm Correct */
             glossary_llm_correct: boolean;
+            /** Google Account */
+            google_account: string;
+            /** Google Client Id */
+            google_client_id: string;
+            /** Google Client Secret */
+            google_client_secret: string;
+            /** Google Docs Folder Id */
+            google_docs_folder_id: string;
+            /** Google Docs Folder Name */
+            google_docs_folder_name: string;
+            /** Google Docs Parts */
+            google_docs_parts: string[];
+            /** Google Docs Template */
+            google_docs_template: string;
+            /** Google Refresh Token */
+            google_refresh_token: string;
             /** Gpu Support */
             gpu_support: string;
             /** Guest Host */
@@ -14414,6 +14597,99 @@ export interface operations {
             };
         };
     };
+    send_many_to_google_docs_api_export_google_docs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleManyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_connect_api_export_google_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleConnect"];
+                };
+            };
+        };
+    };
+    google_disconnect_api_export_google_disconnect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStatus"];
+                };
+            };
+        };
+    };
+    google_status_api_export_google_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleStatus"];
+                };
+            };
+        };
+    };
     export_many_markdown_api_export_markdown_post: {
         parameters: {
             query?: never;
@@ -17248,6 +17524,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HubSpotMatches"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    google_docs_state_api_sessions__session_id__export_google_docs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleDocState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_to_google_docs_api_sessions__session_id__export_google_docs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleDocResult"];
                 };
             };
             /** @description Validation Error */

@@ -11,7 +11,7 @@ from ...models.base import ApiModel
 from ...services import history, notion
 from ..auth import require_owner_channel
 from ..context import AppContext, get_ctx
-from .export import TranscriptOptions, _layout, _render_one
+from .export import destination_markdown
 
 router = APIRouter(prefix="/api", tags=["notion"], dependencies=[Depends(require_owner_channel)])
 
@@ -27,14 +27,8 @@ class NotionManyRequest(ApiModel):
 
 
 def _markdown(ctx: AppContext, session) -> str:
-    """The page's content: the Notion template, else the Notion parts, without the note's own
-    `# title` (the page's title is the meeting's) and without frontmatter (Notion has
-    properties)."""
     st = ctx.settings
-    layout = _layout(ctx, st.notion_template, None) if st.notion_template else None
-    parts = [p for p in st.notion_parts if p != "properties"] or ["summary"]
-    made = _render_one(ctx, session, parts, False, TranscriptOptions(), layout, heading=False)
-    return made.markdown
+    return destination_markdown(ctx, session, st.notion_template, st.notion_parts)
 
 
 async def send(ctx: AppContext, session_id: str) -> notion.NotionResult:

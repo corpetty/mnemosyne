@@ -28,6 +28,7 @@ from .routes.encryption import router as encryption_router
 from .routes.export import router as export_router
 from .routes.external_notes import router as external_notes_router
 from .routes.glossary import router as glossary_router
+from .routes.google_docs import router as google_docs_router
 from .routes.guest_notes import router as guest_notes_router
 from .routes.handoff import router as handoff_router
 from .routes.history import router as history_router
@@ -150,6 +151,7 @@ def create_app(settings: Settings | None = None, keystore=None) -> FastAPI:
     app.include_router(sync_router)
     app.include_router(compute_router)
     app.include_router(notion_router)
+    app.include_router(google_docs_router)
     app.include_router(users_router)
     app.include_router(voices_router)
     app.include_router(system_router)
