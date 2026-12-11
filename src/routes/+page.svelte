@@ -13,6 +13,7 @@
 	import CalendarBanner from '$lib/components/CalendarBanner.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 	import ConsentDialog from '$lib/components/ConsentDialog.svelte';
+	import ExportMeetingsDialog from '$lib/components/ExportMeetingsDialog.svelte';
 	import DigestPanel from '$lib/components/DigestPanel.svelte';
 	import HomeView from '$lib/components/HomeView.svelte';
 	import PeoplePanel from '$lib/components/PeoplePanel.svelte';
@@ -180,5 +181,8 @@
 {/if}
 {#if uiState.consentAsk}
 	<ConsentDialog />
+{/if}
+{#if uiState.exportMeetingsOpen}
+	<ExportMeetingsDialog />
 {/if}
 <ToastContainer />

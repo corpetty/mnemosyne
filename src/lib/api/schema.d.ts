@@ -1096,6 +1096,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/export/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Many Markdown
+         * @description Several meetings as one markdown file or a zip (the "Export meetings" dialog). The file
+         *     itself, with its name in content-disposition.
+         */
+        post: operations["export_many_markdown_api_export_markdown_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/markdown/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Many Markdown
+         * @description The same, written to a path the desktop app's save dialog chose (this computer only).
+         */
+        post: operations["save_many_markdown_api_export_markdown_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export/obsidian/all": {
         parameters: {
             query?: never;
@@ -2563,8 +2604,7 @@ export interface paths {
         /**
          * Save Markdown
          * @description Write the markdown file to a path the desktop app's save dialog chose (as a clip's save,
-         *     routes/clips.py). Only for a client on this computer: in server mode the path would be on
-         *     the server.
+         *     routes/clips.py). Only for a client on this computer.
          */
         post: operations["save_markdown_api_sessions__session_id__export_markdown_save_post"];
         delete?: never;
@@ -2584,6 +2624,40 @@ export interface paths {
         put?: never;
         /** Export To Obsidian */
         post: operations["export_to_obsidian_api_sessions__session_id__export_obsidian_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/export/subtitles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Subtitles */
+        post: operations["export_subtitles_api_sessions__session_id__export_subtitles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/export/subtitles/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Subtitles */
+        post: operations["save_subtitles_api_sessions__session_id__export_subtitles_save_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7283,6 +7357,25 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** ManyMarkdownRequest */
+        ManyMarkdownRequest: {
+            /**
+             * Format
+             * @default combined
+             * @enum {string}
+             */
+            format: "combined" | "zip";
+            /**
+             * Obsidian
+             * @default false
+             */
+            obsidian: boolean;
+            /** Parts */
+            parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
+            /** Session Ids */
+            session_ids: string[];
+            transcript?: components["schemas"]["TranscriptOptions"];
+        };
         /** MarkdownExport */
         MarkdownExport: {
             /** Filename */
@@ -8921,6 +9014,27 @@ export interface components {
             /** Path */
             path: string;
         };
+        /** SaveManyMarkdownRequest */
+        SaveManyMarkdownRequest: {
+            /**
+             * Format
+             * @default combined
+             * @enum {string}
+             */
+            format: "combined" | "zip";
+            /**
+             * Obsidian
+             * @default false
+             */
+            obsidian: boolean;
+            /** Parts */
+            parts: ("properties" | "participants" | "summary" | "decisions" | "action_items" | "open_questions" | "agenda" | "resources" | "bookmarks" | "notes" | "other_notes" | "transcript")[];
+            /** Path */
+            path: string;
+            /** Session Ids */
+            session_ids: string[];
+            transcript?: components["schemas"]["TranscriptOptions"];
+        };
         /** SaveMarkdownRequest */
         SaveMarkdownRequest: {
             /**
@@ -8938,6 +9052,22 @@ export interface components {
         SavePublicationFileRequest: {
             /** Path */
             path: string;
+        };
+        /** SaveSubtitlesRequest */
+        SaveSubtitlesRequest: {
+            /**
+             * Format
+             * @default srt
+             * @enum {string}
+             */
+            format: "srt" | "vtt";
+            /** Path */
+            path: string;
+            /**
+             * Speakers
+             * @default true
+             */
+            speakers: boolean;
         };
         /** SearchHit */
         SearchHit: {
@@ -10436,6 +10566,27 @@ export interface components {
             sha256: string;
             /** Size */
             size: number;
+        };
+        /** SubtitlesExport */
+        SubtitlesExport: {
+            /** Filename */
+            filename: string;
+            /** Text */
+            text: string;
+        };
+        /** SubtitlesRequest */
+        SubtitlesRequest: {
+            /**
+             * Format
+             * @default srt
+             * @enum {string}
+             */
+            format: "srt" | "vtt";
+            /**
+             * Speakers
+             * @default true
+             */
+            speakers: boolean;
         };
         /** SuggestRequest */
         SuggestRequest: {
@@ -14027,6 +14178,73 @@ export interface operations {
             };
         };
     };
+    export_many_markdown_api_export_markdown_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManyMarkdownRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                    "text/markdown": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_many_markdown_api_export_markdown_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveManyMarkdownRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_all_to_obsidian_api_export_obsidian_all_post: {
         parameters: {
             query?: never;
@@ -16820,6 +17038,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_subtitles_api_sessions__session_id__export_subtitles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubtitlesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitlesExport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_subtitles_api_sessions__session_id__export_subtitles_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSubtitlesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

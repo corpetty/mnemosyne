@@ -111,7 +111,10 @@ import type {
   Narration,
   NarrationRequest,
   MarkdownExport,
-  MarkdownExportRequest
+  MarkdownExportRequest,
+  ManyMarkdownRequest,
+  SubtitlesRequest,
+  SubtitlesExport
 } from '$lib/types/index.js';
 
 import { connectionState } from '$lib/stores/connection.svelte.js';
@@ -523,6 +526,43 @@ export async function saveMarkdownParts(
     method: 'POST',
     body: JSON.stringify(body)
   });
+}
+
+/** The transcript as SRT or WebVTT subtitles. */
+export async function exportSubtitles(sessionId: string, body: SubtitlesRequest): Promise<SubtitlesExport> {
+  return request(`/api/sessions/${sessionId}/export/subtitles`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export async function saveSubtitles(
+  sessionId: string,
+  body: SubtitlesRequest & { path: string }
+): Promise<{ path: string }> {
+  return request(`/api/sessions/${sessionId}/export/subtitles/save`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Several meetings as one markdown file or a zip: the file itself and its name. */
+export async function exportManyMarkdown(body: ManyMarkdownRequest): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(`${base()}/api/export/markdown`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...connectionState.headers() }
+  });
+  if (!res.ok) {
+    let detail = await res.text();
+    try {
+      detail = JSON.parse(detail).detail ?? detail;
+    } catch {
+      /* plain text */
+    }
+    throw new Error(`${res.status}: ${detail}`);
+  }
+  const name = res.headers.get('x-filename');
+  const fallback = body.format === 'zip' ? 'meetings.zip' : 'meetings.md';
+  return { blob: await res.blob(), filename: name ? decodeURIComponent(name) : fallback };
+}
+
+export async function saveManyMarkdown(body: ManyMarkdownRequest & { path: string }): Promise<{ path: string }> {
+  return request('/api/export/markdown/save', { method: 'POST', body: JSON.stringify(body) });
 }
 
 // Export

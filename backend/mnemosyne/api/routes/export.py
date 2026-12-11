@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, model_validator
 
 from ... import access
@@ -399,32 +399,57 @@ def render_download(
     """A meeting as one markdown file with only the chosen parts. Plain markdown unless
     `obsidian`: then people, notes and meetings are [[links]] and items keep their block ids.
     The live notes typed so far are folded in first. `redact_exports` applies as for the vault."""
+    session = ctx.sessions.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return _render_one(ctx, session, body.parts, body.obsidian, body.transcript)
+
+
+def _render_one(
+    ctx: AppContext, session, parts: list[str], obsidian: bool, transcript: TranscriptOptions
+) -> MarkdownExport:
     from ...export.obsidian import ObsidianExporter, note_stem
     from ...export.templates import TranscriptStyle
     from ...services.shared_notes import fold_blocking
 
-    session = ctx.sessions.get_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Session not found")
     if not session.shared_from:
-        fold_blocking(ctx, session_id)
-        session = ctx.sessions.get_session(session_id) or session
+        fold_blocking(ctx, session.id)
+        session = ctx.sessions.get_session(session.id) or session
     st = ctx.settings
-    if body.obsidian:
+    if obsidian:
         exporter = build_exporter(ctx, st.obsidian_vault_path or ".", session)
     else:
         tags = [t.strip() for t in st.obsidian_tags.split(",") if t.strip()]
         exporter = ObsidianExporter(
             ".", tags=tags or None, link_people=False, redact=st.redact_exports
         )
-    exporter.parts = body.parts
-    exporter.block_ids = body.obsidian
+    exporter.parts = parts
+    exporter.block_ids = obsidian
     exporter.include_transcript = True  # the parts decide
-    t = body.transcript
+    t = transcript
     exporter.transcript_style = TranscriptStyle(t.timestamps, t.merge, t.start, t.end)
     markdown = exporter.render(session, _download_resources(session))
-    history.log_access(ctx, session_id, "exported")
+    history.log_access(ctx, session.id, "exported")
     return MarkdownExport(markdown=markdown, filename=f"{note_stem(session)}.md")
+
+
+def _this_computer(request: Request) -> None:
+    """Writing to a path is only for a client on this computer: in server mode, or through
+    the link sidecar, the path would be on another machine."""
+    if (
+        request.client is None
+        or request.client.host not in ("127.0.0.1", "::1", "testclient")
+        or is_tunnelled(request.scope)  # another computer through the link sidecar
+    ):
+        raise HTTPException(status_code=403, detail="Saving to a path only works on this computer")
+
+
+def _write(path: str, data: bytes) -> str:
+    target = Path(path).expanduser()
+    if not target.parent.is_dir():
+        raise HTTPException(status_code=400, detail="That folder does not exist")
+    target.write_bytes(data)
+    return str(target)
 
 
 @router.post("/sessions/{session_id}/export/markdown", response_model=MarkdownExport)
@@ -443,20 +468,151 @@ async def save_markdown(
     ctx: AppContext = Depends(get_ctx),
 ):
     """Write the markdown file to a path the desktop app's save dialog chose (as a clip's save,
-    routes/clips.py). Only for a client on this computer: in server mode the path would be on
-    the server."""
-    if (
-        request.client is None
-        or request.client.host not in ("127.0.0.1", "::1", "testclient")
-        or is_tunnelled(request.scope)  # another computer through the link sidecar
-    ):
-        raise HTTPException(status_code=403, detail="Saving to a path only works on this computer")
+    routes/clips.py). Only for a client on this computer."""
+    _this_computer(request)
     made = await asyncio.to_thread(render_download, ctx, session_id, body)
-    target = Path(body.path).expanduser()
-    if not target.parent.is_dir():
-        raise HTTPException(status_code=400, detail="That folder does not exist")
-    await asyncio.to_thread(target.write_text, made.markdown, encoding="utf-8")
-    return {"path": str(target)}
+    return {"path": await asyncio.to_thread(_write, body.path, made.markdown.encode())}
+
+
+class SubtitlesRequest(ApiModel):
+    format: Literal["srt", "vtt"] = "srt"
+    speakers: bool = True  # "Speaker: " before each cue's text
+
+
+class SaveSubtitlesRequest(SubtitlesRequest):
+    path: str
+
+
+class SubtitlesExport(ApiModel):
+    text: str
+    filename: str  # YYYY-MM-DD-<name>.srt|vtt
+
+
+def render_subtitles(ctx: AppContext, session_id: str, body: SubtitlesRequest) -> SubtitlesExport:
+    """The transcript as SRT or WebVTT cues on the meeting's joined timeline (all parts), for a
+    video or audio player. `redact_exports` applies as for the vault."""
+    from ...export.obsidian import note_stem
+    from ...export.subtitles import subtitles
+
+    session = ctx.sessions.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not session.transcript:
+        raise HTTPException(status_code=409, detail="This meeting has no transcript")
+    transcript = session.transcript
+    if ctx.settings.redact_exports:
+        from ...summarization.privacy import redact_transcript
+
+        transcript = redact_transcript(transcript)
+    history.log_access(ctx, session_id, "exported")
+    return SubtitlesExport(
+        text=subtitles(transcript, body.format, speakers=body.speakers),
+        filename=f"{note_stem(session)}.{body.format}",
+    )
+
+
+@router.post("/sessions/{session_id}/export/subtitles", response_model=SubtitlesExport)
+async def export_subtitles(
+    session_id: str, body: SubtitlesRequest, ctx: AppContext = Depends(get_ctx)
+):
+    return await asyncio.to_thread(render_subtitles, ctx, session_id, body)
+
+
+@router.post("/sessions/{session_id}/export/subtitles/save")
+async def save_subtitles(
+    session_id: str,
+    body: SaveSubtitlesRequest,
+    request: Request,
+    ctx: AppContext = Depends(get_ctx),
+):
+    _this_computer(request)
+    made = await asyncio.to_thread(render_subtitles, ctx, session_id, body)
+    return {"path": await asyncio.to_thread(_write, body.path, made.text.encode())}
+
+
+class ManyMarkdownRequest(ApiModel):
+    session_ids: list[str] = Field(min_length=1, max_length=1000)
+    parts: list[MarkdownPart]
+    obsidian: bool = False
+    # Timestamps and paragraphs only: a range means nothing across meetings.
+    transcript: TranscriptOptions = Field(default_factory=TranscriptOptions)
+    format: Literal["combined", "zip"] = "combined"  # one file, or a zip of one file each
+
+
+class SaveManyMarkdownRequest(ManyMarkdownRequest):
+    path: str
+
+
+def render_many(ctx: AppContext, body: ManyMarkdownRequest) -> tuple[bytes, str, str]:
+    """Several meetings as markdown, oldest first: one file with each meeting under its own
+    `# title` (without frontmatter, which belongs only at a file's top), or a zip with one file
+    per meeting. Meetings the caller cannot read, and meetings shared with them (which are the
+    owner's to export), are left out. Returns (bytes, filename, media type)."""
+    import io
+    import zipfile
+
+    sessions = []
+    for sid in dict.fromkeys(body.session_ids):
+        s = ctx.sessions.get_session(sid)
+        if s is not None and not s.shared_from:
+            sessions.append(s)
+    if not sessions:
+        raise HTTPException(status_code=404, detail="None of those meetings can be exported")
+    sessions.sort(key=lambda s: s.created_at)
+    style = body.transcript.model_copy(update={"start": None, "end": None})
+    first, last = sessions[0].created_at.date(), sessions[-1].created_at.date()
+    stem = f"meetings-{first}" + (f"-to-{last}" if last != first else "")
+    if body.format == "combined":
+        parts = [p for p in body.parts if p != "properties"]
+        notes = [_render_one(ctx, s, parts, body.obsidian, style).markdown for s in sessions]
+        return (
+            ("\n---\n\n".join(n.rstrip() + "\n" for n in notes)).encode(),
+            f"{stem}.md",
+            ("text/markdown; charset=utf-8"),
+        )
+    buf = io.BytesIO()
+    used: set[str] = set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for s in sessions:
+            made = _render_one(ctx, s, body.parts, body.obsidian, style)
+            name, n = made.filename, 2
+            while name in used:  # two meetings of one name on one day
+                name = made.filename.removesuffix(".md") + f" ({n}).md"
+                n += 1
+            used.add(name)
+            z.writestr(name, made.markdown)
+    return buf.getvalue(), f"{stem}.zip", "application/zip"
+
+
+@router.post(
+    "/export/markdown",
+    response_class=Response,
+    responses={200: {"content": {"text/markdown": {}, "application/zip": {}}}},
+)
+async def export_many_markdown(body: ManyMarkdownRequest, ctx: AppContext = Depends(get_ctx)):
+    """Several meetings as one markdown file or a zip (the "Export meetings" dialog). The file
+    itself, with its name in content-disposition."""
+    from urllib.parse import quote
+
+    data, name, media = await asyncio.to_thread(render_many, ctx, body)
+    return Response(
+        data,
+        media_type=media,
+        headers={
+            "content-disposition": f"attachment; filename*=utf-8''{quote(name)}",
+            "x-filename": quote(name),
+        },
+    )
+
+
+@router.post("/export/markdown/save")
+async def save_many_markdown(
+    body: SaveManyMarkdownRequest, request: Request, ctx: AppContext = Depends(get_ctx)
+):
+    """The same, written to a path the desktop app's save dialog chose (this computer only)."""
+    _this_computer(request)
+    data, _, _ = await asyncio.to_thread(render_many, ctx, body)
+    return {"path": await asyncio.to_thread(_write, body.path, data)}
 
 
 @router.post("/sessions/{session_id}/export/obsidian", response_model=ExportResponse)

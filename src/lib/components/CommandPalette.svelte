@@ -94,6 +94,7 @@
 				? { id: 'action:stop', group: 'Actions', label: 'Stop and transcribe', hint: shortcutHint('stop'), run: () => stopAndTranscribe() }
 				: { id: 'action:record', group: 'Actions', label: 'Start recording', hint: shortcutHint('record'), run: () => startRecording(true) },
 			{ id: 'action:import', group: 'Actions', label: 'Import an audio or video file…', run: () => uiState.importRequest++ },
+			{ id: 'action:export-many', group: 'Actions', label: 'Export meetings as markdown…', run: () => (uiState.exportMeetingsOpen = true) },
 			{ id: 'action:sidebar', group: 'Actions', label: 'Show or hide the sidebar', hint: shortcutHint('sidebar'), run: () => (uiState.sidebarCollapsed = !uiState.sidebarCollapsed) },
 			{ id: 'action:setup', group: 'Actions', label: 'Run setup again', run: () => openSetup() }
 		];
