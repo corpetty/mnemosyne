@@ -46,10 +46,12 @@ destinations below.
   the integration; we never ask for workspace-wide access.
 - **Target:** `notion_parent` = a page or database URL/id. A database gets a row per meeting (title
   property + Date when the database has a date property); a page gets a child page.
-- **Content:** the markdown (parts or a template) converted to Notion blocks
-  (services/notion.py `blocks_from_markdown`: headings 1-3, paragraphs, bulleted/numbered lists,
-  to-dos with checked state, quotes, code, dividers, links in rich text; tables as plain paragraphs
-  in v1; 2,000 characters per rich-text item, 100 blocks per request, then `append`).
+- **Content:** the markdown (parts or a template) sent as is: `POST /v1/pages` takes a `markdown`
+  field in place of `children` (developers.notion.com "Working with markdown content", checked
+  2026-12-11; `Notion-Version: 2026-12-01`, `markdown_version: "v2"`, `allow_async` for large
+  pages). Database parents are data sources now (`parent: {data_source_id}`): resolve a database
+  URL to its data source first. Read that guide again when building it: the docs' examples
+  disagreed on the version (2026-12-01 vs 2026-03-11). No block converter of our own.
 - **Updating:** `notion_pages` table (session id -> page id, last pushed hash): sending again
   replaces the page's children (archive the old blocks, append the new), keeping the page and its
   URL. A deleted page (404/archived) makes a new one.
