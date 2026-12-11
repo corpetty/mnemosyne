@@ -33,6 +33,7 @@
 	import RecordingSources from './RecordingSources.svelte';
 	import NotesEditor from './NotesEditor.svelte';
 	import ObsidianExport from './ObsidianExport.svelte';
+	import MarkdownDownload from './MarkdownDownload.svelte';
 	import SummaryView from './SummaryView.svelte';
 	import TranscriptView from './TranscriptView.svelte';
 
@@ -413,6 +414,8 @@
 			{#if sharedFrom}
 				<p class="text-sm text-gray-500">This meeting is {contactsState.name(sharedFrom)}'s: it cannot be exported from here.</p>
 			{:else}
+				<div class="mb-6 border-b border-gray-800 pb-6"><MarkdownDownload /></div>
+				<h3 class="mb-3 text-sm font-medium text-gray-300">Obsidian vault</h3>
 				<ObsidianExport />
 			{/if}
 		{/if}

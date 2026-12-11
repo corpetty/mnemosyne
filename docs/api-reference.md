@@ -1841,6 +1841,26 @@ the text is also saved as `summary_data.followup`. 400 when the session has no s
 
 `{ "markdown": "..." }` — the note exactly as export would write it (preview, clipboard).
 
+### `POST /api/sessions/{session_id}/export/markdown`
+
+Body `{"parts": [...], "obsidian": false, "transcript": {"timestamps": true, "merge": false,
+"start": null, "end": null}}`. The meeting as one markdown file with only the chosen
+parts, always in the note's order: `properties` (YAML frontmatter), `participants`, `summary` (with
+chapters, client facts and the meeting type's sections), `decisions`, `action_items` (the summary's
+and the ones typed in the notes), `open_questions`, `agenda`, `resources` (links, files by title),
+`bookmarks`, `notes`, `other_notes`, `transcript`; the `# title` is always there. Plain markdown
+unless `obsidian`: then people and meetings are `[[links]]` and items keep their `^m-<id>` block
+ids. Live notes are folded first; `redact_exports` applies. Answers `{markdown, filename}`
+(`YYYY-MM-DD-<name>.md`); 422 for an unknown part. `transcript` shapes that part: without
+`timestamps` no `[mm:ss]`, `merge` joins one speaker's consecutive lines into one paragraph, and
+`start`/`end` (seconds on the joined timeline, e.g. a chapter's) keep only the lines that reach
+past `start` and begin before `end` (422 when `end <= start`). The Export tab's "Download as markdown".
+
+### `POST /api/sessions/{session_id}/export/markdown/save`
+
+The same body plus `path`: writes that file there (the desktop app's save dialog). Only from this
+computer (403 otherwise, as a clip's save); 400 when the folder does not exist.
+
 ### `POST /api/sessions/{session_id}/export/obsidian`
 
 Writes `<vault>/<subfolder>/YYYY-MM-DD-<name>.md` using the configured vault. The note has YAML

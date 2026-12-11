@@ -109,7 +109,9 @@ import type {
   VoiceEngine,
   ConsentChallenge,
   Narration,
-  NarrationRequest
+  NarrationRequest,
+  MarkdownExport,
+  MarkdownExportRequest
 } from '$lib/types/index.js';
 
 import { connectionState } from '$lib/stores/connection.svelte.js';
@@ -499,6 +501,28 @@ export async function listSummaryStyles(): Promise<SummaryStyle[]> {
 
 export async function getExportMarkdown(sessionId: string): Promise<{ markdown: string }> {
   return request(`/api/sessions/${sessionId}/export/markdown`);
+}
+
+/** The meeting as one markdown file with only the chosen parts (Export tab, "Download as markdown"). */
+export async function exportMarkdownParts(
+  sessionId: string,
+  body: MarkdownExportRequest
+): Promise<MarkdownExport> {
+  return request(`/api/sessions/${sessionId}/export/markdown`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+}
+
+/** Write that file to a path the desktop's save dialog chose (this computer only). */
+export async function saveMarkdownParts(
+  sessionId: string,
+  body: MarkdownExportRequest & { path: string }
+): Promise<{ path: string }> {
+  return request(`/api/sessions/${sessionId}/export/markdown/save`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
 }
 
 // Export
