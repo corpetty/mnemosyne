@@ -68,6 +68,8 @@ SECRET_FIELDS = frozenset(
         "matrix_access_token",
         "publish_host_token",
         "notion_token",
+        "google_client_secret",
+        "google_refresh_token",
     }
 )
 
@@ -499,7 +501,21 @@ class Settings(BaseSettings):
         default_factory=lambda: ["summary", "decisions", "action_items", "open_questions", "notes"]
     )
 
-    @field_validator("notion_parts")
+    # Google Docs (services/google_docs.py): an OAuth client of type "Desktop app", the account's
+    # refresh token and address (written by the sign-in), the app's own Drive folder (made on the
+    # first send; drive.file lets the app write only there), and what goes in a Doc.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_refresh_token: str = ""
+    google_account: str = ""
+    google_docs_folder_name: str = "Mnemosyne meetings"
+    google_docs_folder_id: str = ""
+    google_docs_template: str = ""
+    google_docs_parts: list[str] = Field(
+        default_factory=lambda: ["summary", "decisions", "action_items", "open_questions", "notes"]
+    )
+
+    @field_validator("notion_parts", "google_docs_parts")
     @classmethod
     def _known_parts(cls, value: list[str]) -> list[str]:
         from .export.templates import PARTS

@@ -119,7 +119,10 @@ import type {
   TemplateCheckResult,
   NotionResult,
   NotionState,
-  NotionCheck
+  NotionCheck,
+  GoogleDocResult,
+  GoogleDocState,
+  GoogleStatus
 } from '$lib/types/index.js';
 
 import { connectionState } from '$lib/stores/connection.svelte.js';
@@ -551,6 +554,36 @@ export async function sendManyToNotion(sessionIds: string[]): Promise<Job> {
 /** Can the Notion token reach the configured page or database. */
 export async function checkNotion(): Promise<NotionCheck> {
   return request('/api/export/notion/check', { method: 'POST' });
+}
+
+/** Whether a Google account is connected for Google Docs. */
+export async function googleStatus(): Promise<GoogleStatus> {
+  return request('/api/export/google/status');
+}
+
+/** Start signing in to Google: open the returned URL in the browser (this computer only). */
+export async function googleConnect(): Promise<{ auth_url: string }> {
+  return request('/api/export/google/connect', { method: 'POST' });
+}
+
+/** Forget the Google account. */
+export async function googleDisconnect(): Promise<GoogleStatus> {
+  return request('/api/export/google/disconnect', { method: 'POST' });
+}
+
+/** Send the meeting to Google Docs: a Doc the first time, its content replaced after. */
+export async function sendToGoogleDocs(sessionId: string): Promise<GoogleDocResult> {
+  return request(`/api/sessions/${sessionId}/export/google-docs`, { method: 'POST' });
+}
+
+/** Where the meeting went in Google Docs (empty when never sent). */
+export async function getGoogleDocState(sessionId: string): Promise<GoogleDocState> {
+  return request(`/api/sessions/${sessionId}/export/google-docs`);
+}
+
+/** Several meetings to Google Docs, as a `google_docs_export` job. */
+export async function sendManyToGoogleDocs(sessionIds: string[]): Promise<Job> {
+  return request('/api/export/google-docs', { method: 'POST', body: JSON.stringify({ session_ids: sessionIds }) });
 }
 
 /** Example export templates to copy from. */

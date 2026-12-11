@@ -56,6 +56,8 @@ class ExportChoice {
 	starters = $state<ExportTemplate[]>([]);
 	/** A Notion token and page or database are set (Settings): "Send to Notion" is offered. */
 	notionReady = $state(false);
+	/** A Google account is connected (Settings): "Send to Google Docs" is offered. */
+	googleReady = $state(false);
 	#loaded = false;
 
 	constructor() {
@@ -77,6 +79,7 @@ class ExportChoice {
 			this.templates = settings.values.export_templates;
 			this.starters = starters;
 			this.notionReady = !!settings.secrets_set.notion_token && !!settings.values.notion_parent;
+			this.googleReady = !!settings.secrets_set.google_refresh_token;
 		} catch {
 			this.#loaded = false;
 			return;
