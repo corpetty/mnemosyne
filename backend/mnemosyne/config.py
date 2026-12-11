@@ -67,6 +67,7 @@ SECRET_FIELDS = frozenset(
         "slack_webhook_url",
         "matrix_access_token",
         "publish_host_token",
+        "notion_token",
     }
 )
 
@@ -489,6 +490,22 @@ class Settings(BaseSettings):
     # Export
     # Layouts for the markdown export (the Export tab, many meetings, destinations).
     export_templates: list[ExportTemplate] = Field(default_factory=list)
+    # Notion (services/notion.py): an internal integration's token, the page or database (URL or
+    # id) shared with it, and what goes in a meeting's page: a template's id, else these parts.
+    notion_token: str = ""
+    notion_parent: str = ""
+    notion_template: str = ""
+    notion_parts: list[str] = Field(
+        default_factory=lambda: ["summary", "decisions", "action_items", "open_questions", "notes"]
+    )
+
+    @field_validator("notion_parts")
+    @classmethod
+    def _known_parts(cls, value: list[str]) -> list[str]:
+        from .export.templates import PARTS
+
+        return [p for p in value if p in PARTS]
+
     obsidian_vault_path: str = ""
     obsidian_subfolder: str = "meetings/mnemosyne"
     obsidian_tags: str = "meeting, mnemosyne"  # comma-separated

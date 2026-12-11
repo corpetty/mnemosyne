@@ -14,6 +14,7 @@
 	import VirtualMicCard from './VirtualMicCard.svelte';
 	import ObsidianExportAll from './ObsidianExportAll.svelte';
 	import ExportTemplatesSettings from './ExportTemplatesSettings.svelte';
+	import NotionSettings from './NotionSettings.svelte';
 	import MeetingTypesSettings from './MeetingTypesSettings.svelte';
 	import { calendarState } from '$lib/stores/calendar.svelte.js';
 	import { checkGitHub, checkIntegration, getIndexStatus, listDesktopCalendars, rebuildIndex } from '$lib/api/backend.js';
@@ -1296,6 +1297,8 @@
 					</p>
 				</div>
 			</section>
+
+			<NotionSettings />
 
 			<!-- GitHub -->
 			<section>

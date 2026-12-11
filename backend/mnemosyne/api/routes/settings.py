@@ -90,8 +90,12 @@ PERSONAL_SETTINGS = frozenset(
         # the owner's accounts in integrations
         "jira_email",
         "hubspot_owner_email",
-        # the owner's export layouts
+        # the owner's export layouts and Notion
         "export_templates",
+        "notion_token",
+        "notion_parent",
+        "notion_template",
+        "notion_parts",
         # the owner's Obsidian vault
         *(name for name in Settings.model_fields if name.startswith("obsidian_")),
     }

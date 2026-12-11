@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { copyRich, copyText } from '$lib/app/clipboard.js';
-	import { exportMarkdownParts, exportSubtitles, saveMarkdownParts, saveSubtitles } from '$lib/api/backend.js';
+	import { openExternal } from '$lib/app/diagnostics.js';
+	import { exportMarkdownParts, exportSubtitles, getNotionState, saveMarkdownParts, saveSubtitles, sendToNotion } from '$lib/api/backend.js';
 	import { connectionState } from '$lib/stores/connection.svelte.js';
 	import { exportChoice } from '$lib/stores/exportChoice.svelte.js';
 	import { sessionState } from '$lib/stores/session.svelte.js';
@@ -138,6 +139,34 @@
 
 	let speakers = $state(true);
 
+	// Notion: the page this meeting went to, when it was sent before.
+	let notionUrl = $state('');
+	$effect(() => {
+		const id = session?.id;
+		notionUrl = '';
+		if (id && exportChoice.notionReady)
+			getNotionState(id)
+				.then((s) => {
+					if (sessionState.activeSession?.id === id) notionUrl = s.url;
+				})
+				.catch(() => {});
+	});
+
+	async function toNotion() {
+		if (!session) return;
+		busy = true;
+		try {
+			const r = await sendToNotion(session.id);
+			notionUrl = r.url;
+			toastState.success(r.created ? 'Sent to Notion as a new page' : 'Notion page updated');
+		} catch (e) {
+			toastState.error(e instanceof Error ? e.message.replace(/^\d+: /, '') : 'Could not send it to Notion');
+		} finally {
+			busy = false;
+		}
+	}
+
+
 	async function subtitles(format: 'srt' | 'vtt') {
 		if (!session) return;
 		busy = true;
@@ -239,6 +268,17 @@
 			</button>
 			{#if !ready}<span class="text-xs text-gray-500">Choose at least one part</span>{/if}
 		</div>
+		{#if exportChoice.notionReady}
+			<div class="flex flex-wrap items-center gap-2 text-xs text-gray-400" aria-label="Notion">
+				<button onclick={toNotion} disabled={busy} class="px-3 py-1 rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">
+					{notionUrl ? 'Update in Notion' : 'Send to Notion'}
+				</button>
+				{#if notionUrl}
+					<button onclick={() => openExternal(notionUrl)} class="text-indigo-400 hover:text-indigo-300">Open the page</button>
+				{/if}
+				<span class="text-gray-600">What goes in is set in Settings · Notes.</span>
+			</div>
+		{/if}
 		{#if session.transcript.length}
 			<div class="flex flex-wrap items-center gap-2 text-xs text-gray-400" aria-label="Subtitles">
 				<span class="text-gray-500">Transcript as subtitles:</span>

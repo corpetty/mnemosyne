@@ -505,6 +505,7 @@ def test_the_allowlist_names_every_session_less_event_in_the_code():
     # Sent to a notes editor's own socket (services/shared_notes.py rooms), never on the bus.
     notes_socket = {"caret", "guest_caret", "guests", "join", "last_edit", "presence", "reload"}
     not_events = {"doc", "paragraph", "text"}  # Atlassian documents (services/trackers.py)
+    not_events |= {"replace_content"}  # Notion's markdown update (services/notion.py)
     found = set()
     for path in root.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
