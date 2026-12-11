@@ -1861,6 +1861,23 @@ past `start` and begin before `end` (422 when `end <= start`). The Export tab's 
 The same body plus `path`: writes that file there (the desktop app's save dialog). Only from this
 computer (403 otherwise, as a clip's save); 400 when the folder does not exist.
 
+### Export templates
+
+`settings.export_templates` is a list of `{id, name, body, extension: "md" | "txt"}` (personal: blank
+for team members). Both markdown exports take `template` (a template's id, or a starter's) instead of
+`parts`, and the one-meeting export also `template_body` (Settings' preview of an unsaved one). The
+body is Jinja2 in its sandbox (`trim_blocks`, `lstrip_blocks`, missing fields empty) over `meeting`
+(title, date, time, duration_minutes, participants, attendees, topics, summary, decisions,
+action_items {text, owner, due, done}, open_questions, chapters {start, time, title}, sections {title,
+entries}, agenda {text, covered}, bookmarks {time, start, note, said}, notes (plain), transcript {time,
+start, speaker, text} after the transcript options, resources {title, url}) and `parts` (each part
+rendered alone as markdown, with its heading), plus the filter `mmss`. `redact_exports` applies to the
+transcript and to the output. A failing template answers 400 `Template line <n>: …`; an unknown id 404.
+The file takes the template's extension.
+
+`POST /api/export/templates/check` `{body}` → `{ok, error, line}`. `GET /api/export/templates/starters`
+→ the examples ("Client recap", "Standup").
+
 ### `POST /api/sessions/{session_id}/export/subtitles`
 
 Body `{"format": "srt" | "vtt", "speakers": true}`. The transcript as subtitles, one cue per line on

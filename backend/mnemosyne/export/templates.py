@@ -146,8 +146,10 @@ class TranscriptStyle:
     end: float | None = None  # only lines that begin before this
 
 
-def transcript_lines(segments: list[dict], style: TranscriptStyle | None = None) -> list[str]:
-    """The transcript's lines as markdown, one paragraph each: `**[mm:ss] Speaker:** text`."""
+def pick_transcript(
+    segments: list[dict], style: TranscriptStyle | None = None
+) -> list[tuple[str, float, str]]:
+    """(speaker, start, text) of the lines `style` keeps, merged by speaker when it says so."""
     style = style or TranscriptStyle()
     picked: list[tuple[str, float, str]] = []  # (speaker, start, text)
     for seg in segments:
@@ -165,8 +167,14 @@ def transcript_lines(segments: list[dict], style: TranscriptStyle | None = None)
             picked[-1] = (speaker, picked[-1][1], f"{picked[-1][2]} {text}")
         else:
             picked.append((speaker, start, text))
+    return picked
+
+
+def transcript_lines(segments: list[dict], style: TranscriptStyle | None = None) -> list[str]:
+    """The transcript's lines as markdown, one paragraph each: `**[mm:ss] Speaker:** text`."""
+    style = style or TranscriptStyle()
     out = []
-    for speaker, start, text in picked:
+    for speaker, start, text in pick_transcript(segments, style):
         stamp = f"[{int(start // 60):02d}:{int(start % 60):02d}] " if style.timestamps else ""
         out.append(f"**{stamp}{speaker}:** {text}\n")
     return out
@@ -199,6 +207,7 @@ def render_meeting_note(
     parts: Collection[str] | None = None,  # which of PARTS to write; None: all of them
     block_ids: bool = True,  # Obsidian block ids (^m-<id>) after items
     transcript_style: TranscriptStyle | None = None,  # None: every line, with its time
+    heading: bool = True,  # the `# title` (and its date without the properties)
 ) -> str:
     """Render a complete Obsidian-compatible note with YAML frontmatter.
 
@@ -279,6 +288,8 @@ def render_meeting_note(
     sections: list[str] = ["\n".join(fm), "", f"# {title}\n"]
     if "properties" not in wanted:  # the date is said under the title instead
         sections = [f"# {title}\n", f"_{date.strftime('%Y-%m-%d %H:%M')}_\n"]
+    if not heading:  # one part on its own (export templates' `parts`)
+        sections = ["\n".join(fm), ""] if "properties" in wanted else []
 
     if participants and "participants" in wanted:
         sections.append("**Participants:** " + ", ".join(person(p) for p in participants) + "\n")

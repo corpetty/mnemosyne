@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, model_validator
 
 from ... import access
+from ...config import ExportTemplate
 from ...export.obsidian import ObsidianExporter
 from ...jobs import Job
 from ...models.base import ApiModel
@@ -373,6 +374,10 @@ class MarkdownExportRequest(ApiModel):
     parts: list[MarkdownPart]  # which parts of the meeting, written in the note's own order
     obsidian: bool = False  # [[people]] / [[note]] links and block ids, as in the vault
     transcript: TranscriptOptions = Field(default_factory=TranscriptOptions)
+    # An export template's id (settings.export_templates or a starter) instead of the parts, or
+    # the body of one being edited (Settings' preview). Empty / null: the parts.
+    template: str = ""
+    template_body: str | None = Field(default=None, max_length=100_000)
 
 
 class SaveMarkdownRequest(MarkdownExportRequest):
@@ -402,11 +407,31 @@ def render_download(
     session = ctx.sessions.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    return _render_one(ctx, session, body.parts, body.obsidian, body.transcript)
+    layout = _layout(ctx, body.template, body.template_body)
+    return _render_one(ctx, session, body.parts, body.obsidian, body.transcript, layout)
+
+
+def _layout(ctx: AppContext, template: str, body: str | None) -> tuple[str, str] | None:
+    """(template body, file extension) for an export with a template, None for one with parts."""
+    from ...services.export_templates import STARTERS
+
+    if body is not None:
+        return body, "md"
+    if not template:
+        return None
+    for t in [*ctx.settings.export_templates, *STARTERS]:
+        if t.id == template:
+            return t.body, t.extension
+    raise HTTPException(status_code=404, detail="That export template is gone")
 
 
 def _render_one(
-    ctx: AppContext, session, parts: list[str], obsidian: bool, transcript: TranscriptOptions
+    ctx: AppContext,
+    session,
+    parts: list[str],
+    obsidian: bool,
+    transcript: TranscriptOptions,
+    layout: tuple[str, str] | None = None,
 ) -> MarkdownExport:
     from ...export.obsidian import ObsidianExporter, note_stem
     from ...export.templates import TranscriptStyle
@@ -428,9 +453,71 @@ def _render_one(
     exporter.include_transcript = True  # the parts decide
     t = transcript
     exporter.transcript_style = TranscriptStyle(t.timestamps, t.merge, t.start, t.end)
-    markdown = exporter.render(session, _download_resources(session))
+    resources = _download_resources(session)
+    if layout is None:
+        markdown = exporter.render(session, resources)
+        ext = "md"
+    else:
+        markdown = _templated(ctx, session, exporter, resources, layout[0])
+        ext = layout[1]
     history.log_access(ctx, session.id, "exported")
-    return MarkdownExport(markdown=markdown, filename=f"{note_stem(session)}.md")
+    return MarkdownExport(markdown=markdown, filename=f"{note_stem(session)}.{ext}")
+
+
+def _templated(ctx: AppContext, session, exporter, resources: list[str], body: str) -> str:
+    """The meeting through an export template: each part rendered on its own for `parts`, the
+    fields for `meeting`; redaction on the transcript before and on the whole after."""
+    from ...export.templates import PARTS
+    from ...services import export_templates as et
+
+    rendered = {}
+    exporter.heading = False
+    for key in PARTS:
+        exporter.parts = [key]
+        text = exporter.render(session, resources).strip()
+        rendered[key] = text + "\n" if text else ""
+    links = [(a.title or a.filename or "file", a.url or "") for a in session.assets]
+    inputs = et.ContextInputs(rendered, exporter.transcript_style, links)
+    redact = ctx.settings.redact_exports
+    try:
+        out = et.render(body, et.context(session, inputs, redact))
+    except et.TemplateError as e:
+        where = f"Template line {e.line}: " if e.line else "Template: "
+        raise HTTPException(status_code=400, detail=where + str(e)) from e
+    if redact:
+        from ...summarization.privacy import redact_identifiers
+
+        out = redact_identifiers(out)
+    return out
+
+
+class TemplateCheck(ApiModel):
+    body: str = Field(max_length=100_000)
+
+
+class TemplateCheckResult(ApiModel):
+    ok: bool
+    error: str = ""
+    line: int | None = None
+
+
+@router.post("/export/templates/check", response_model=TemplateCheckResult)
+async def check_template(body: TemplateCheck):
+    """Does an export template compile (Settings, while it is edited)."""
+    from ...services.export_templates import check
+
+    error = check(body.body)
+    if error is None:
+        return TemplateCheckResult(ok=True)
+    return TemplateCheckResult(ok=False, error=str(error), line=error.line)
+
+
+@router.get("/export/templates/starters", response_model=list[ExportTemplate])
+async def template_starters():
+    """Example templates to copy from (services/export_templates.py STARTERS)."""
+    from ...services.export_templates import STARTERS
+
+    return STARTERS
 
 
 def _this_computer(request: Request) -> None:
@@ -537,6 +624,7 @@ class ManyMarkdownRequest(ApiModel):
     # Timestamps and paragraphs only: a range means nothing across meetings.
     transcript: TranscriptOptions = Field(default_factory=TranscriptOptions)
     format: Literal["combined", "zip"] = "combined"  # one file, or a zip of one file each
+    template: str = ""  # as for one meeting: a template's id instead of the parts
 
 
 class SaveManyMarkdownRequest(ManyMarkdownRequest):
@@ -562,22 +650,27 @@ def render_many(ctx: AppContext, body: ManyMarkdownRequest) -> tuple[bytes, str,
     style = body.transcript.model_copy(update={"start": None, "end": None})
     first, last = sessions[0].created_at.date(), sessions[-1].created_at.date()
     stem = f"meetings-{first}" + (f"-to-{last}" if last != first else "")
+    layout = _layout(ctx, body.template, None)
+    ext = layout[1] if layout else "md"
     if body.format == "combined":
         parts = [p for p in body.parts if p != "properties"]
-        notes = [_render_one(ctx, s, parts, body.obsidian, style).markdown for s in sessions]
+        notes = [
+            _render_one(ctx, s, parts, body.obsidian, style, layout).markdown for s in sessions
+        ]
+        media = "text/markdown" if ext == "md" else "text/plain"
         return (
             ("\n---\n\n".join(n.rstrip() + "\n" for n in notes)).encode(),
-            f"{stem}.md",
-            ("text/markdown; charset=utf-8"),
+            f"{stem}.{ext}",
+            f"{media}; charset=utf-8",
         )
     buf = io.BytesIO()
     used: set[str] = set()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for s in sessions:
-            made = _render_one(ctx, s, body.parts, body.obsidian, style)
+            made = _render_one(ctx, s, body.parts, body.obsidian, style, layout)
             name, n = made.filename, 2
             while name in used:  # two meetings of one name on one day
-                name = made.filename.removesuffix(".md") + f" ({n}).md"
+                name = made.filename.removesuffix(f".{ext}") + f" ({n}).{ext}"
                 n += 1
             used.add(name)
             z.writestr(name, made.markdown)
