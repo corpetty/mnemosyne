@@ -40,6 +40,7 @@ from .routes.meeting_types import router as meeting_types_router
 from .routes.mobile import router as mobile_router
 from .routes.models import router as models_router
 from .routes.notes_media import router as notes_media_router
+from .routes.notion import router as notion_router
 from .routes.organizations import router as organizations_router
 from .routes.pairing import router as pairing_router
 from .routes.peer_shares import router as peer_shares_router
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None, keystore=None) -> FastAPI:
     app.include_router(demo_router)
     app.include_router(sync_router)
     app.include_router(compute_router)
+    app.include_router(notion_router)
     app.include_router(users_router)
     app.include_router(voices_router)
     app.include_router(system_router)
