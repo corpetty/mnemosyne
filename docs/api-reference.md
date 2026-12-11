@@ -1878,6 +1878,25 @@ The file takes the template's extension.
 `POST /api/export/templates/check` `{body}` → `{ok, error, line}`. `GET /api/export/templates/starters`
 → the examples ("Client recap", "Standup").
 
+### Notion
+
+Settings `notion_token` (secret: an internal integration's token), `notion_parent` (the URL or id of
+the page or database shared with it), `notion_template` (a template's id) or else `notion_parts`
+(default summary, decisions, action_items, open_questions, notes). All personal; the routes take
+`require_owner_channel`. Notion API version 2026-12-01, content sent as markdown
+(services/notion.py).
+
+- `POST /api/sessions/{id}/export/notion` → `{url, created}`. Under a page: a child page titled with
+  the meeting's name. Under a database: a row in its first data source, the title property and the
+  first date property set. Sending again replaces the page's content (`PATCH /v1/pages/{id}/markdown`)
+  and keeps its link; a page deleted in Notion is made again. The page id and URL are kept in
+  `sessions.crm["notion"]`; history `notion_sent` (never synced). 409 without a token, for a meeting
+  shared with you; 502 with Notion's reason ("share it with the integration", a refused token).
+- `GET /api/sessions/{id}/export/notion` → `{page_id, url, pushed_at}` (empty when never sent).
+- `POST /api/export/notion/check` → `{ok, kind: "page" | "database", error}`.
+- `POST /api/export/notion` `{session_ids}` → a `notion_export` job, result `{sent, failed, total,
+  errors}`.
+
 ### `POST /api/sessions/{session_id}/export/subtitles`
 
 Body `{"format": "srt" | "vtt", "speakers": true}`. The transcript as subtitles, one cue per line on

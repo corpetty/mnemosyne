@@ -432,6 +432,7 @@ def _render_one(
     obsidian: bool,
     transcript: TranscriptOptions,
     layout: tuple[str, str] | None = None,
+    heading: bool = True,
 ) -> MarkdownExport:
     from ...export.obsidian import ObsidianExporter, note_stem
     from ...export.templates import TranscriptStyle
@@ -453,6 +454,7 @@ def _render_one(
     exporter.include_transcript = True  # the parts decide
     t = transcript
     exporter.transcript_style = TranscriptStyle(t.timestamps, t.merge, t.start, t.end)
+    exporter.heading = heading
     resources = _download_resources(session)
     if layout is None:
         markdown = exporter.render(session, resources)

@@ -54,6 +54,8 @@ class ExportChoice {
 	/** The person's templates and the starters, loaded on first use (`load`). */
 	templates = $state<ExportTemplate[]>([]);
 	starters = $state<ExportTemplate[]>([]);
+	/** A Notion token and page or database are set (Settings): "Send to Notion" is offered. */
+	notionReady = $state(false);
 	#loaded = false;
 
 	constructor() {
@@ -74,6 +76,7 @@ class ExportChoice {
 			const [settings, starters] = await Promise.all([getSettings(), listTemplateStarters()]);
 			this.templates = settings.values.export_templates;
 			this.starters = starters;
+			this.notionReady = !!settings.secrets_set.notion_token && !!settings.values.notion_parent;
 		} catch {
 			this.#loaded = false;
 			return;
