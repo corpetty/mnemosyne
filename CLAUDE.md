@@ -858,6 +858,11 @@ minutes of recording later `stop_active(reason="silence")` with `RecordingSessio
 `seconds`) cuts each source one minute after the last speech, before anything is sealed. No Silero: never stops. The window's
 old level rule for auto-started recordings is gone. Replayed over the library: no real meeting warned at 10 minutes.
 
+Markdown export (released as 0.37.0, routes/export.py, export/subtitles.py): the Export tab downloads a meeting as markdown with
+the parts chosen (`render_meeting_note` `parts`, plain or Obsidian style, transcript timestamps/merge/range), copies it as rich
+text, and writes .srt/.vtt; several meetings as one file or a zip (`POST /api/export/markdown`, ExportMeetingsDialog.svelte).
+Saving to a path is this computer only (`_this_computer`).
+
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 
 Frontend package manager: pnpm is pinned via `packageManager` (corepack). If `pnpm` complains
