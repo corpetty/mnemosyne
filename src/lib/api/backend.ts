@@ -114,7 +114,9 @@ import type {
   MarkdownExportRequest,
   ManyMarkdownRequest,
   SubtitlesRequest,
-  SubtitlesExport
+  SubtitlesExport,
+  ExportTemplate,
+  TemplateCheckResult
 } from '$lib/types/index.js';
 
 import { connectionState } from '$lib/stores/connection.svelte.js';
@@ -526,6 +528,16 @@ export async function saveMarkdownParts(
     method: 'POST',
     body: JSON.stringify(body)
   });
+}
+
+/** Example export templates to copy from. */
+export async function listTemplateStarters(): Promise<ExportTemplate[]> {
+  return request('/api/export/templates/starters');
+}
+
+/** Does an export template compile (its error and line when not). */
+export async function checkTemplate(body: string): Promise<TemplateCheckResult> {
+  return request('/api/export/templates/check', { method: 'POST', body: JSON.stringify({ body }) });
 }
 
 /** The transcript as SRT or WebVTT subtitles. */

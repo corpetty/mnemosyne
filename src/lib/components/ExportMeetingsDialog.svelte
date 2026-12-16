@@ -30,6 +30,7 @@
 		})
 	);
 	const parts = $derived(exportChoice.parts());
+	const ready = $derived(!!exportChoice.template || parts.length > 0);
 	const allShown = $derived(shown.length > 0 && shown.every((s) => picked.has(s.id)));
 
 	function flip(id: string) {
@@ -54,7 +55,8 @@
 			parts,
 			obsidian: exportChoice.obsidian,
 			transcript: { timestamps: exportChoice.timestamps, merge: exportChoice.merge },
-			format
+			format,
+			template: exportChoice.template
 		};
 	}
 
@@ -68,11 +70,14 @@
 			const { isTauri } = await import('@tauri-apps/api/core');
 			if (isTauri() && connectionState.isLocal) {
 				const { save } = await import('@tauri-apps/plugin-dialog');
-				const ext = format === 'zip' ? 'zip' : 'md';
+				const layout = exportChoice.template
+					? [...exportChoice.templates, ...exportChoice.starters].find((t) => t.id === exportChoice.template)
+					: undefined;
+				const ext = format === 'zip' ? 'zip' : (layout?.extension ?? 'md');
 				const first = own.filter((s) => picked.has(s.id)).map((s) => s.created_at.slice(0, 10)).sort()[0];
 				const path = await save({
 					defaultPath: `meetings-${first ?? 'export'}.${ext}`,
-					filters: [{ name: format === 'zip' ? 'Zip' : 'Markdown', extensions: [ext] }]
+					filters: [{ name: format === 'zip' ? 'Zip' : ext === 'txt' ? 'Text' : 'Markdown', extensions: [ext] }]
 				});
 				if (!path) return;
 				await saveManyMarkdown({ ...body(), path });
@@ -162,13 +167,13 @@
 		<div class="flex flex-wrap items-center gap-2">
 			<button
 				onclick={download}
-				disabled={busy || !picked.size || !parts.length}
+				disabled={busy || !picked.size || !ready}
 				class="px-4 py-1.5 text-sm rounded bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-700 disabled:text-gray-500 text-white font-medium"
 			>
 				{busy ? 'Exporting…' : format === 'zip' ? 'Download .zip' : 'Download .md'}
 			</button>
-			<button onclick={() => copy(false)} disabled={busy || !picked.size || !parts.length} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy</button>
-			<button onclick={() => copy(true)} disabled={busy || !picked.size || !parts.length} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy as rich text</button>
+			<button onclick={() => copy(false)} disabled={busy || !picked.size || !ready} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy</button>
+			<button onclick={() => copy(true)} disabled={busy || !picked.size || !ready} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy as rich text</button>
 			<button onclick={close} class="ml-auto px-3 py-1.5 text-sm text-gray-400 hover:text-gray-200">Cancel</button>
 		</div>
 		<p class="text-xs text-gray-600">One file has no properties block: each meeting starts with its title and date. Transcript ranges apply to one meeting only.</p>

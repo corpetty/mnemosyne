@@ -1,4 +1,5 @@
-import type { MarkdownPart } from '$lib/types/index.js';
+import { getSettings, listTemplateStarters } from '$lib/api/backend.js';
+import type { ExportTemplate, MarkdownPart } from '$lib/types/index.js';
 
 /** The parts of a markdown export in the note's own order (backend export/templates.py PARTS). */
 export const MARKDOWN_PARTS: { key: MarkdownPart; label: string }[] = [
@@ -19,10 +20,10 @@ export const MARKDOWN_PARTS: { key: MarkdownPart; label: string }[] = [
 const DEFAULT: MarkdownPart[] = ['summary', 'decisions', 'action_items', 'open_questions', 'notes'];
 const STORE = 'mnemosyne.export.markdownParts';
 
-type Saved = { parts: MarkdownPart[]; obsidian: boolean; timestamps: boolean; merge: boolean };
+type Saved = { parts: MarkdownPart[]; obsidian: boolean; timestamps: boolean; merge: boolean; template: string };
 
 function load(): Saved {
-	const fallback: Saved = { parts: DEFAULT, obsidian: false, timestamps: true, merge: false };
+	const fallback: Saved = { parts: DEFAULT, obsidian: false, timestamps: true, merge: false, template: '' };
 	try {
 		const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null');
 		if (saved && Array.isArray(saved.parts)) {
@@ -31,7 +32,8 @@ function load(): Saved {
 				parts: saved.parts.filter((p: MarkdownPart) => known.has(p)),
 				obsidian: !!saved.obsidian,
 				timestamps: saved.timestamps !== false,
-				merge: !!saved.merge
+				merge: !!saved.merge,
+				template: typeof saved.template === 'string' ? saved.template : ''
 			};
 		}
 	} catch {
@@ -47,6 +49,12 @@ class ExportChoice {
 	obsidian = $state(false);
 	timestamps = $state(true);
 	merge = $state(false);
+	/** An export template's id ("" = the parts chosen here). */
+	template = $state('');
+	/** The person's templates and the starters, loaded on first use (`load`). */
+	templates = $state<ExportTemplate[]>([]);
+	starters = $state<ExportTemplate[]>([]);
+	#loaded = false;
 
 	constructor() {
 		const s = load();
@@ -54,6 +62,27 @@ class ExportChoice {
 		this.obsidian = s.obsidian;
 		this.timestamps = s.timestamps;
 		this.merge = s.merge;
+		this.template = s.template;
+	}
+
+	/** Read the templates (again with `force`, after Settings changed them). A template that is
+	 * gone falls back to the parts. */
+	async load(force = false) {
+		if (this.#loaded && !force) return;
+		this.#loaded = true;
+		try {
+			const [settings, starters] = await Promise.all([getSettings(), listTemplateStarters()]);
+			this.templates = settings.values.export_templates;
+			this.starters = starters;
+		} catch {
+			this.#loaded = false;
+			return;
+		}
+		const ids = new Set([...this.templates, ...this.starters].map((t) => t.id));
+		if (this.template && !ids.has(this.template)) {
+			this.template = '';
+			this.save();
+		}
 	}
 
 	toggle(key: MarkdownPart) {
@@ -75,7 +104,8 @@ class ExportChoice {
 				parts: [...this.chosen],
 				obsidian: this.obsidian,
 				timestamps: this.timestamps,
-				merge: this.merge
+				merge: this.merge,
+				template: this.template
 			};
 			localStorage.setItem(STORE, JSON.stringify(saved));
 		} catch {

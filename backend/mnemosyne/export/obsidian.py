@@ -86,6 +86,7 @@ class ObsidianExporter:
         self.parts = parts
         self.block_ids = block_ids
         self.transcript_style = None  # templates.TranscriptStyle; None: every line, timed
+        self.heading = True  # the note's `# title`; off for one part on its own
 
     def render(self, session: Session, resources: list[str] | None = None) -> str:
         from ..services.assets import vault_body
@@ -133,6 +134,7 @@ class ObsidianExporter:
             parts=self.parts,
             block_ids=self.block_ids,
             transcript_style=self.transcript_style,
+            heading=self.heading,
         )
         if self.redact:  # the summary, notes, action items and the rest
             from ..summarization.privacy import redact_identifiers

@@ -29,6 +29,8 @@ dependencies = [
     "jeepney>=0.8",
     # Process checks (app watch, recovery, scratch cleanup) that work on Linux and macOS alike.
     "psutil>=7.0",
+    # Export templates (services/export_templates.py), in Jinja2's sandbox.
+    "jinja2>=3.1",
 ]
 
 [project.optional-dependencies]
