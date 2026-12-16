@@ -553,9 +553,13 @@ fn uv_sync(
         .arg(&layout.backend_dir)
         .env("UV_PROJECT_ENVIRONMENT", &layout.venv)
         .env("UV_NO_PROGRESS", "1")
-        // Fedora's uv package ships /etc/uv/uv.toml with python-downloads = "manual"
-        // and python-preference = "system", which stop uv fetching the pinned Python.
-        // Environment variables take precedence over config files.
+        // No uv.toml anywhere: Fedora's uv package ships /etc/uv/uv.toml, and its settings
+        // follow the system uv's version, not our bundled one. uv 0.13 added
+        // `system-certs = true` there, which uv 0.10 refuses to parse, so every install failed
+        // (0.37.0, 2026-12-16). The lock pins every source, so nothing else is needed.
+        .env("UV_NO_CONFIG", "1")
+        // Its python-downloads = "manual" and python-preference = "system" would also stop uv
+        // fetching the pinned Python; kept in case a uv.toml is read some other way.
         .env("UV_PYTHON_DOWNLOADS", "automatic")
         .env("UV_PYTHON_PREFERENCE", "managed")
         .env("UV_PYTHON_INSTALL_DIR", &layout.python_dir)
@@ -763,6 +767,8 @@ fn release_command(layout: &ReleaseLayout) -> StdCommand {
         .env("MNEMOSYNE_LINK_BIN", &layout.link)
         // Optional engines the backend installs into their own environments (Phonon-2).
         .env("MNEMOSYNE_UV_BIN", &layout.uv)
+        // And no uv.toml for those installs either (see uv_sync).
+        .env("UV_NO_CONFIG", "1")
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONUNBUFFERED", "1");
     // The backend keeps its encryption key through this binary (`--keychain`, keychain.rs) so

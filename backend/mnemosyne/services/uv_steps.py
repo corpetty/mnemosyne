@@ -37,8 +37,11 @@ RETRY_DELAYS = (5.0, 30.0)  # before the second and third run
 
 
 def uv_env(**extra: str) -> dict[str, str]:
-    """os.environ with the download settings above (unless set already) and `extra` on top."""
-    return {**NETWORK_DEFAULTS, **os.environ, **extra}
+    """os.environ with the download settings above (unless set already) and `extra` on top.
+    Never a uv.toml: a distribution's /etc/uv/uv.toml follows the system uv's version and can
+    hold settings the bundled uv refuses to parse (Fedora's `system-certs`, 2026-12-16), and our
+    installs pin everything they need."""
+    return {**NETWORK_DEFAULTS, **os.environ, "UV_NO_CONFIG": "1", **extra}
 
 
 def network_failure(lines: list[str]) -> bool:

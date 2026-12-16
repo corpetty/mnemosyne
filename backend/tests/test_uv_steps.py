@@ -82,3 +82,10 @@ def test_fewer_downloads_at_once_and_a_longer_wait_unless_set(monkeypatch):
     assert env["UV_HTTP_TIMEOUT"] == "300" and env["UV_HTTP_RETRIES"] == "5"
     assert env["UV_CONCURRENT_DOWNLOADS"] == "16"  # the person's own setting wins
     assert env["UV_NO_PROGRESS"] == "1"
+
+
+def test_uv_never_reads_a_config_file(monkeypatch):
+    """A distribution's /etc/uv/uv.toml can carry settings our bundled uv cannot parse (Fedora's
+    `system-certs`, which broke every install in 0.37.0): every install runs without one."""
+    monkeypatch.delenv("UV_NO_CONFIG", raising=False)
+    assert uv_steps.uv_env()["UV_NO_CONFIG"] == "1"
