@@ -96,6 +96,7 @@ PERSONAL_SETTINGS = frozenset(
         "notion_parent",
         "notion_template",
         "notion_parts",
+        *(name for name in Settings.model_fields if name.startswith("google_")),
         # the owner's Obsidian vault
         *(name for name in Settings.model_fields if name.startswith("obsidian_")),
     }

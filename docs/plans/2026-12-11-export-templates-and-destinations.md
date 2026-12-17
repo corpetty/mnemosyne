@@ -75,6 +75,14 @@ destinations below.
   notion_pages).
 - **Where:** the same buttons as Notion. History line `exported_google_docs`.
 - **Tests:** MockTransport for the token exchange, refresh and upload.
+- **As built (2026-12-11):** the refresh token is a secret setting like every other integration's
+  token (config.toml, mode 0600), not the keyring. There is no client id shipped in the app yet:
+  the person brings their own Desktop client (id and secret in Settings) until Corey makes one, and
+  the Send buttons only appear once an account is connected. The content goes up as HTML (the
+  markdown rendered with markdown-it-py), which Drive converts reliably; a markdown upload's
+  conversion is not documented well enough to lean on. One folder the app makes
+  (`google_docs_folder_name`), no folder picker. State in `sessions.crm["google_docs"]`, no table.
+  History `google_docs_sent` (and Notion's `notion_sent`).
 
 ## Order
 

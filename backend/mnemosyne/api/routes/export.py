@@ -522,6 +522,16 @@ async def template_starters():
     return STARTERS
 
 
+def destination_markdown(ctx: AppContext, session, template: str, parts: list[str]) -> str:
+    """A meeting's content for a destination (Notion, Google Docs): the template, else the parts,
+    without the note's own `# title` (the page or document is titled with the meeting's name) and
+    without frontmatter (destinations have their own properties)."""
+    layout = _layout(ctx, template, None) if template else None
+    chosen = [p for p in parts if p != "properties"] or ["summary"]
+    made = _render_one(ctx, session, chosen, False, TranscriptOptions(), layout, heading=False)
+    return made.markdown
+
+
 def _this_computer(request: Request) -> None:
     """Writing to a path is only for a client on this computer: in server mode, or through
     the link sidecar, the path would be on another machine."""
