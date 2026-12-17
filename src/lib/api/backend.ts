@@ -116,7 +116,10 @@ import type {
   SubtitlesRequest,
   SubtitlesExport,
   ExportTemplate,
-  TemplateCheckResult
+  TemplateCheckResult,
+  NotionResult,
+  NotionState,
+  NotionCheck
 } from '$lib/types/index.js';
 
 import { connectionState } from '$lib/stores/connection.svelte.js';
@@ -528,6 +531,26 @@ export async function saveMarkdownParts(
     method: 'POST',
     body: JSON.stringify(body)
   });
+}
+
+/** Send the meeting to Notion: a page the first time, its content replaced after. */
+export async function sendToNotion(sessionId: string): Promise<NotionResult> {
+  return request(`/api/sessions/${sessionId}/export/notion`, { method: 'POST' });
+}
+
+/** Where the meeting went in Notion (empty when never sent). */
+export async function getNotionState(sessionId: string): Promise<NotionState> {
+  return request(`/api/sessions/${sessionId}/export/notion`);
+}
+
+/** Several meetings to Notion, as a `notion_export` job. */
+export async function sendManyToNotion(sessionIds: string[]): Promise<Job> {
+  return request('/api/export/notion', { method: 'POST', body: JSON.stringify({ session_ids: sessionIds }) });
+}
+
+/** Can the Notion token reach the configured page or database. */
+export async function checkNotion(): Promise<NotionCheck> {
+  return request('/api/export/notion/check', { method: 'POST' });
 }
 
 /** Example export templates to copy from. */

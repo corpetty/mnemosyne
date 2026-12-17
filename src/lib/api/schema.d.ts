@@ -1137,6 +1137,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/export/notion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Many To Notion
+         * @description Several meetings to Notion, one page each, as a `notion_export` job; its result is
+         *     {sent, failed, total, errors}. Meetings shared with you are skipped.
+         */
+        post: operations["send_many_to_notion_api_export_notion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/notion/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Notion
+         * @description Can the token reach the configured page or database (Settings' Test).
+         */
+        post: operations["check_notion_api_export_notion_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export/obsidian/all": {
         parameters: {
             query?: never;
@@ -2647,6 +2688,30 @@ export interface paths {
          *     routes/clips.py). Only for a client on this computer.
          */
         post: operations["save_markdown_api_sessions__session_id__export_markdown_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{session_id}/export/notion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notion State
+         * @description Where the meeting went in Notion (empty when never sent).
+         */
+        get: operations["notion_state_api_sessions__session_id__export_notion_get"];
+        put?: never;
+        /**
+         * Send To Notion
+         * @description The meeting as a Notion page: made the first time, its content replaced after.
+         */
+        post: operations["send_to_notion_api_sessions__session_id__export_notion_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7876,6 +7941,54 @@ export interface components {
             /** Notes */
             notes: string;
         };
+        /** NotionCheck */
+        NotionCheck: {
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /**
+             * Kind
+             * @default
+             */
+            kind: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** NotionManyRequest */
+        NotionManyRequest: {
+            /** Session Ids */
+            session_ids: string[];
+        };
+        /** NotionResult */
+        NotionResult: {
+            /** Created */
+            created: boolean;
+            /** Url */
+            url: string;
+        };
+        /**
+         * NotionState
+         * @description What a meeting became in Notion (sessions.crm under "notion").
+         */
+        NotionState: {
+            /**
+             * Page Id
+             * @default
+             */
+            page_id: string;
+            /**
+             * Pushed At
+             * @default
+             */
+            pushed_at: string;
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+        };
         /** ObjectCommentCreate */
         ObjectCommentCreate: {
             /**
@@ -9697,6 +9810,14 @@ export interface components {
             noise_suppression_db?: number | null;
             /** Noise Suppression Record */
             noise_suppression_record?: boolean | null;
+            /** Notion Parent */
+            notion_parent?: string | null;
+            /** Notion Parts */
+            notion_parts?: string[] | null;
+            /** Notion Template */
+            notion_template?: string | null;
+            /** Notion Token */
+            notion_token?: string | null;
             /** Obsidian Auto Export */
             obsidian_auto_export?: boolean | null;
             /** Obsidian Daily Folder */
@@ -10027,6 +10148,14 @@ export interface components {
             noise_suppression_db: number;
             /** Noise Suppression Record */
             noise_suppression_record: boolean;
+            /** Notion Parent */
+            notion_parent: string;
+            /** Notion Parts */
+            notion_parts: string[];
+            /** Notion Template */
+            notion_template: string;
+            /** Notion Token */
+            notion_token: string;
             /** Obsidian Auto Export */
             obsidian_auto_export: boolean;
             /** Obsidian Daily Folder */
@@ -14352,6 +14481,59 @@ export interface operations {
             };
         };
     };
+    send_many_to_notion_api_export_notion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotionManyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_notion_api_export_notion_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionCheck"];
+                };
+            };
+        };
+    };
     export_all_to_obsidian_api_export_obsidian_all_post: {
         parameters: {
             query?: never;
@@ -17167,6 +17349,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    notion_state_api_sessions__session_id__export_notion_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_to_notion_api_sessions__session_id__export_notion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionResult"];
                 };
             };
             /** @description Validation Error */

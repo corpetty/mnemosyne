@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { focusOnMount } from '$lib/app/focus.js';
 	import { copyRich, copyText } from '$lib/app/clipboard.js';
-	import { exportManyMarkdown, saveManyMarkdown } from '$lib/api/backend.js';
+	import { exportManyMarkdown, saveManyMarkdown, sendManyToNotion } from '$lib/api/backend.js';
+	import { waitForJob } from '$lib/app/voiceRecording.js';
 	import { connectionState } from '$lib/stores/connection.svelte.js';
 	import { exportChoice } from '$lib/stores/exportChoice.svelte.js';
 	import { sessionState } from '$lib/stores/session.svelte.js';
@@ -113,6 +114,22 @@
 		}
 	}
 
+	async function toNotion() {
+		busy = true;
+		try {
+			const job = await waitForJob(await sendManyToNotion([...picked]));
+			const r = job.result as { sent?: number; failed?: number; errors?: string[] } | null;
+			if (job.status !== 'completed') throw new Error(job.error ?? 'Could not send them to Notion');
+			if (r?.failed) toastState.error(`Sent ${r.sent} to Notion, ${r.failed} failed: ${r.errors?.[0] ?? ''}`);
+			else toastState.success(`Sent ${r?.sent ?? 0} meetings to Notion`);
+			close();
+		} catch (e) {
+			toastState.error(e instanceof Error ? e.message : 'Could not send them to Notion');
+		} finally {
+			busy = false;
+		}
+	}
+
 	const day = (iso: string) =>
 		new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 </script>
@@ -174,6 +191,16 @@
 			</button>
 			<button onclick={() => copy(false)} disabled={busy || !picked.size || !ready} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy</button>
 			<button onclick={() => copy(true)} disabled={busy || !picked.size || !ready} class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50">Copy as rich text</button>
+			{#if exportChoice.notionReady}
+				<button
+					onclick={toNotion}
+					disabled={busy || !picked.size}
+					title="One page each, with what Settings · Notes says goes in"
+					class="px-3 py-1.5 text-sm rounded bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 disabled:opacity-50"
+				>
+					Send to Notion
+				</button>
+			{/if}
 			<button onclick={close} class="ml-auto px-3 py-1.5 text-sm text-gray-400 hover:text-gray-200">Cancel</button>
 		</div>
 		<p class="text-xs text-gray-600">One file has no properties block: each meeting starts with its title and date. Transcript ranges apply to one meeting only.</p>
