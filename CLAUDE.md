@@ -116,8 +116,10 @@ extra out uninstalls it; `onnx` is Parakeet). The `gpu` extra pulls torch
   under `/tmp`: `/tmp` is tmpfs here, uv cannot hardlink across filesystems and copies the
   7 GB venv into RAM, which has frozen the machine.
 - Fedora's uv RPM ships `/etc/uv/uv.toml` (python-downloads = "manual", python-preference =
-  "system"), which the bundled uv also reads; lib.rs overrides both via `UV_PYTHON_*` env vars.
-  Smoke tests with a fake HOME do not avoid /etc, so they catch this.
+  "system", and since uv 0.13 `system-certs`, which our pinned uv 0.10.4 refuses to parse: 0.37.0's
+  install failed on every Fedora update). Every uv call we make runs with `UV_NO_CONFIG=1` (lib.rs
+  `uv_sync` and the backend's env, uv_steps.py `uv_env`); lib.rs also sets `UV_PYTHON_*`. The local
+  dev uv is also 0.10.4: `export UV_NO_CONFIG=1` before `uv run`/`uv sync` here.
 - AppImage: build with `NO_STRIP=true` (linuxdeploy's strip chokes on `.relr.dyn`). Tauri's
   bundler makes `.DirIcon` an absolute symlink into the CI build dir; the Release workflow runs
   `scripts/fix-appimage.sh`, which makes it relative, repacks and signs the AppImage again. The
@@ -862,6 +864,15 @@ Markdown export (released as 0.37.0, routes/export.py, export/subtitles.py): the
 the parts chosen (`render_meeting_note` `parts`, plain or Obsidian style, transcript timestamps/merge/range), copies it as rich
 text, and writes .srt/.vtt; several meetings as one file or a zip (`POST /api/export/markdown`, ExportMeetingsDialog.svelte).
 Saving to a path is this computer only (`_this_computer`).
+
+Export templates and destinations (released as 0.38.0, docs/plans/2026-12-11-export-templates-and-destinations.md): templates
+are sandboxed Jinja2 in `settings.export_templates` (`meeting` fields, `parts` already rendered, `mmss`), used by both markdown
+exports (`template`) and the destinations. Notion (services/notion.py, routes/notion.py): internal integration token + a shared
+page or database, markdown sent as is (API `2026-12-01`, `replace_content` on update), state in `sessions.crm["notion"]`, only
+400/404 count as a deleted page. Google Docs (services/google_docs.py, routes/google_docs.py): the person's own OAuth Desktop
+client, PKCE through a one-shot loopback listener, scope `drive.file`, HTML (markdown-it-py) converted by Drive, state in
+`sessions.crm["google_docs"]`. Both share routes/export.py `destination_markdown`, are personal settings, log `notion_sent` /
+`google_docs_sent`, and are untried against the real services.
 
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 

@@ -84,7 +84,7 @@ def create_app(settings: Settings | None = None, keystore=None) -> FastAPI:
             watching[1].cancel()
         await ctx.shutdown()
 
-    app = FastAPI(title="Mnemosyne Backend", version="0.37.0", lifespan=lifespan)
+    app = FastAPI(title="Mnemosyne Backend", version="0.38.0", lifespan=lifespan)
     app.state.ctx = ctx
     app.add_middleware(
         CORSMiddleware,
