@@ -346,6 +346,8 @@ def test_presets(client):
         "Retro",
         "Planning",
         "Lecture",
+        "Podcast episode",
+        "Video",
     ]
     for p in presets():
         assert p.summary_style in STYLES and p.preset and p.sections

@@ -165,7 +165,7 @@
 			case 'capture_ok':
 				return `${d.device}: ${d.message}`;
 			case 'imported':
-				return `Added ${d.file} as ${p}${len}`;
+				return `Added ${d.file}${d.url ? ` from ${d.url}` : ''} as ${p}${len}`;
 			case 'combined':
 				return `Combined with “${d.other_name}”`;
 			case 'transcribed':
@@ -303,6 +303,12 @@
 				return 'The publication expired';
 			case 'exported_publication':
 				return `Exported as a file${d.password ? ' (with a password)' : ''}${d.by ? ` by ${d.by}` : ''}`;
+			case 'link_import':
+				return `Importing from a link: ${d.url}`;
+			case 'link_import_failed':
+				return `The link could not be imported${d.error ? `: ${d.error}` : ''}`;
+			case 'meeting_type_chosen':
+				return `Meeting type set to ${d.name}${d.reason ? ` (${d.reason})` : ''}`;
 			case 'viewed':
 			case 'played':
 			case 'exported':

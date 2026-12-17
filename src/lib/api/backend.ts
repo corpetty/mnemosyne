@@ -103,6 +103,8 @@ import type {
   SpeakerProfile,
   StartRecordingResponse,
   StopRecordingResponse,
+  ImportLinkResponse,
+  LinkTool,
   StorageReport,
   SummaryStyle,
   Voice,
@@ -888,6 +890,32 @@ export async function removePhonon(): Promise<void> {
 /** A short real meeting (AMI corpus) imported, transcribed and summarized: try the app first. */
 export async function importSample(): Promise<StopRecordingResponse> {
   return request('/api/audio/sample', { method: 'POST' });
+}
+
+/** A meeting from a video, podcast episode or audio file link: made at once; its `import_link` job
+ * downloads, transcribes, picks a meeting type and summarizes (backend services/media_link.py). */
+export async function importLink(
+  url: string,
+  opts: { name?: string; summarize?: boolean } = {}
+): Promise<ImportLinkResponse> {
+  return request('/api/links/import', {
+    method: 'POST',
+    body: JSON.stringify({ url, name: opts.name ?? null, summarize: opts.summarize ?? null })
+  });
+}
+
+/** The link downloader (yt-dlp and Deno, kept up to date by the backend). */
+export async function getLinkTool(): Promise<LinkTool> {
+  return request('/api/links/tool');
+}
+
+/** Install or update yt-dlp and Deno now (an `install_link_tool` job). */
+export async function updateLinkTool(): Promise<Job> {
+  return request('/api/links/tool', { method: 'POST' });
+}
+
+export async function removeLinkTool(): Promise<void> {
+  await request('/api/links/tool', { method: 'DELETE' });
 }
 
 export async function importAudio(

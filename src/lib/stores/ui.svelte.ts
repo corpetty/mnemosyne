@@ -26,6 +26,7 @@ class UiState {
   focusNotesComment = $state<string | null>(null);
   topicRequest = $state<string | null>(null);
   importRequest = $state(0); // bumped to open the sidebar's file picker
+  linkRequest = $state(0); // bumped to open the sidebar's "import from a link" box
   /** Meetings are encrypted and the key is missing: show the unlock screen. */
   locked = $state(false);
   /** Recording needs a word on consent first (the server's require_consent, team mode). `moveId`: not a

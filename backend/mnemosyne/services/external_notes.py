@@ -14,6 +14,7 @@ from ..models.session import ExternalNotes
 from ..models.transcript import TranscriptSegment
 
 MAX_TEXT = 100_000
+LINK = "Link"  # a link import's page details (services/media_link.py), not an assistant's notes
 # (source, words that give it away near the top of the notes)
 SOURCES = [
     ("Gemini", ("notes by gemini", "gemini")),
@@ -45,6 +46,16 @@ def notes_hint(notes: list[ExternalNotes], budget: int = 12000) -> str:
     """The notes as extra instructions for a summary made from the transcript."""
     if not notes:
         return ""
+    pages = [n for n in notes if n.source == LINK]
+    notes = [n for n in notes if n.source != LINK]
+    page = "\n".join(
+        "The recording is published media; its page says (the transcript wins where they "
+        "disagree; use it for names, the subject and context):\n--- The page ---\n"
+        + n.text[: budget // 2]
+        for n in pages
+    )
+    if not notes:
+        return page
     parts, left = [], budget
     for n in notes:
         excerpt = n.text[: max(0, left)]
@@ -57,6 +68,7 @@ def notes_hint(notes: list[ExternalNotes], budget: int = 12000) -> str:
         "incomplete: where they disagree with the transcript, the transcript wins. Use them "
         "to fill in what the transcript misses (for example before the recording started).\n"
         + "\n".join(parts)
+        + (f"\n{page}" if page else "")
     )
 
 

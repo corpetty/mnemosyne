@@ -874,6 +874,14 @@ client, PKCE through a one-shot loopback listener, scope `drive.file`, HTML (mar
 `sessions.crm["google_docs"]`. Both share routes/export.py `destination_markdown`, are personal settings, log `notion_sent` /
 `google_docs_sent`, and are untried against the real services.
 
+Meetings from links (unreleased, 2026-12-17): `POST /api/links/import` (api/routes/links.py, services/media_link.py) turns a
+YouTube video, podcast episode or direct audio link into a meeting in one `import_link` job: download, the page's details as
+"Link" external notes (`external_notes.LINK`, read by the summary as the page), a `transcribe` job it waits for, the meeting type
+SET (rules, else the default model once; `meeting_type_chosen`), then `summarize`. yt-dlp + Deno live in `<data_dir>/media/venv`
+(services/media_tool.py), deliberately NOT pinned (Corey, 2026-12-17: YouTube breaks old yt-dlp within weeks): updated after
+3 days and once more on a failure. Direct files need no tool. Team servers: non-owners cannot reach private addresses. Presets
+"Podcast episode" and "Video". Tests: test_media_link.py (fakes, no network), tests-e2e/links.spec.ts (a local file on 8048).
+
 Candidates next: offline installer (pre-seeded uv cache). Flathub is on hold (Corey, 2026-09-29).
 
 Frontend package manager: pnpm is pinned via `packageManager` (corepack). If `pnpm` complains

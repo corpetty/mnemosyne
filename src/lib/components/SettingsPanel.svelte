@@ -28,6 +28,7 @@
 	import WindowSettings from './WindowSettings.svelte';
 	import GpuSupportCard from './GpuSupportCard.svelte';
 	import PhononCard from './PhononCard.svelte';
+	import LinkToolCard from './LinkToolCard.svelte';
 	import VoicesSettings from './VoicesSettings.svelte';
 	import MyPreferences from './MyPreferences.svelte';
 	import LocalModelCard from './LocalModelCard.svelte';
@@ -899,6 +900,7 @@
 					{#if form.transcriber === 'phonon' || form.transcriber === 'auto' || form.live_transcriber === 'phonon' || form.live_transcriber === 'auto' || system?.phonon}
 						<PhononCard onapplied={load} />
 					{/if}
+					<LinkToolCard />
 					{#if form.transcriber === 'phonon' || form.live_transcriber === 'phonon'}
 						<label class="col-span-2">
 							<span class={labelClass}>phonon program (blank: Mnemosyne's own install, else PATH)</span>
