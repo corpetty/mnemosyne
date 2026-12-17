@@ -1975,6 +1975,36 @@ and daily notes when enabled), e.g. after changing `obsidian_task_scope`. Return
 
 ---
 
+## Meetings from links (`/api/links`)
+
+A YouTube video, a podcast episode, a talk or a direct audio/video file's address becomes a meeting
+(backend services/media_link.py). Direct files (`.mp3`, `.m4a`, `.wav`, ...) are downloaded as they
+are; anything else goes through yt-dlp with Deno (services/media_tool.py), installed into
+`<data_dir>/media/venv` on the first such link (about 125 MB, needs uv), NOT pinned, updated when older
+than three days and once more when a link fails. Playlists, channels, feeds and live streams are
+refused; the limit is 8 hours.
+
+### `POST /api/links/import`
+
+Body `{"url": "...", "name": null, "summarize": null}`. Makes the meeting at once (status
+`encoding`, named "Importing from <host>" until the title is known; a given `name` is kept) and
+returns `{"session": Session, "job_id": "<import_link job>"}`. The job: looks at the link, downloads
+(progress), mixes and seals the audio (history `imported` with `url`), adds the page's details as
+external notes with `source` "Link" and `filename` = the link (the summary reads them as the page, not
+as an assistant's notes), runs an ordinary `transcribe` job and waits for it, sets the meeting type
+(rules: the title's words, the channel as one of the type's people; else the default model once with
+the page and the transcript's opening, history `meeting_type_chosen`), then submits `summarize`
+(`summarize` null = when a summary model answers). Result: `title`, `meeting_type`,
+`transcribe_job_id`, `summarize_job_id`. A failure marks the meeting `error` and logs
+`link_import_failed`. 400: not an http(s) link, or a feed. On a team server only the host's owner may
+reach private addresses (each redirect of a direct download is checked; yt-dlp runs without its
+generic extractor for everyone else).
+
+### `GET /api/links/tool`, `POST /api/links/tool`, `DELETE /api/links/tool`
+
+The downloader's state (`installed`, `version`, `updated_at`, `installable`, `bytes`); POST installs or
+updates it now (an `install_link_tool` job, admin); DELETE removes it (409 while a link is imported).
+
 ## Settings
 
 Settings are loaded from environment variables (highest precedence, including `backend/.env`), then the

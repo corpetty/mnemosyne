@@ -1584,6 +1584,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/links/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Link
+         * @description A meeting from a video, podcast episode or audio file link: made at once, then the
+         *     `import_link` job downloads, transcribes, picks a meeting type and summarizes it.
+         */
+        post: operations["import_link_api_links_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/links/tool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tool Status */
+        get: operations["tool_status_api_links_tool_get"];
+        put?: never;
+        /**
+         * Update Tool
+         * @description Install yt-dlp and Deno, or bring them up to date (an `install_link_tool` job).
+         */
+        post: operations["update_tool_api_links_tool_post"];
+        /** Remove Tool */
+        delete: operations["remove_tool_api_links_tool_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/local-model": {
         parameters: {
             query?: never;
@@ -7229,6 +7272,21 @@ export interface components {
             /** Updated */
             updated: number;
         };
+        /** ImportLinkRequest */
+        ImportLinkRequest: {
+            /** Name */
+            name?: string | null;
+            /** Summarize */
+            summarize?: boolean | null;
+            /** Url */
+            url: string;
+        };
+        /** ImportLinkResponse */
+        ImportLinkResponse: {
+            /** Job Id */
+            job_id: string;
+            session: components["schemas"]["Session"];
+        };
         /** IndexStatus */
         IndexStatus: {
             /** Enabled */
@@ -7490,6 +7548,19 @@ export interface components {
         LinkRequest: {
             a: components["schemas"]["ItemRef"];
             b: components["schemas"]["ItemRef"];
+        };
+        /** LinkTool */
+        LinkTool: {
+            /** Bytes */
+            bytes: number;
+            /** Installable */
+            installable: boolean;
+            /** Installed */
+            installed: boolean;
+            /** Updated At */
+            updated_at: string | null;
+            /** Version */
+            version: string | null;
         };
         /**
          * LiveEdit
@@ -15333,6 +15404,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_link_api_links_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportLinkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tool_status_api_links_tool_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkTool"];
+                };
+            };
+        };
+    };
+    update_tool_api_links_tool_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+        };
+    };
+    remove_tool_api_links_tool_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

@@ -124,6 +124,43 @@ PRESETS: list[MeetingType] = [
         ],
         followup_style="Study notes for myself: the argument in three lines, then what to read.",
     ),
+    # For links imported as meetings (services/media_link.py): published media, not a meeting.
+    MeetingType(
+        name="Podcast episode",
+        preset="podcast",
+        match="podcast, episode, ep., interview with",
+        summary_style="interview",
+        instructions="A published podcast episode, not a meeting: nobody here owes anyone an "
+        "action item. Say who the host and guests are (from the page when the transcript does "
+        "not name them) and what each argued. Action items only for things the listener is "
+        "told to do.",
+        series_memory=False,
+        carry_open_items=False,
+        sections=[
+            _s("guests", "Who is talking", "list", "Host and guests, with what each brings."),
+            _s("takeaways", "Takeaways", "list", "The main points worth remembering."),
+            _s("quotes", "Notable quotes", "list", "A few lines worth quoting, as said."),
+            _s("references", "Mentioned", "list", "Books, people, products and links mentioned."),
+        ],
+        followup_style="Notes for myself: what the episode argued in three lines, then what to "
+        "look up.",
+    ),
+    MeetingType(
+        name="Video",
+        preset="video",
+        match="video, explainer, tutorial, walkthrough, review",
+        summary_style="lecture",
+        instructions="A published video, not a meeting. Summarize what it shows and argues; "
+        "action items only for steps the viewer is told to take.",
+        series_memory=False,
+        carry_open_items=False,
+        sections=[
+            _s("points", "Main points", "list", "What the video covers, in order."),
+            _s("how_to", "Steps shown", "list", "Steps or instructions it walks through, if any."),
+            _s("references", "Mentioned", "list", "Tools, papers, people and links mentioned."),
+        ],
+        followup_style="Notes for myself: what it covered and what to try or read next.",
+    ),
 ]
 
 

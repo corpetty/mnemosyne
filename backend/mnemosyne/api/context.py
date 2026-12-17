@@ -405,6 +405,7 @@ class AppContext:
                     "digest": 1,
                     "followup": 2,
                     "thread": 2,
+                    "import_link": 2,  # downloads (services/media_link.py)
                 },
             ),
         )
