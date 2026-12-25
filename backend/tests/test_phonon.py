@@ -10,8 +10,11 @@ import time
 import pytest
 
 from mnemosyne.config import Settings
+from mnemosyne.services.model_service import ModelService
 from mnemosyne.transcription import registry
 from mnemosyne.transcription.transcribers import phonon
+
+LIVE_TRANSCRIBER = ModelService.live_transcriber
 
 STUB = textwrap.dedent(
     """\
@@ -707,6 +710,22 @@ def test_live_auto_follows_phonon_for_english_and_never_picks_whisperx(tmp_path,
     # A saved explicit choice is kept.
     kept = Settings(data_dir=tmp_path, language="en", live_transcriber="parakeet")
     assert registry.resolve_live_transcriber(kept) == "parakeet"
+
+
+@pytest.mark.parametrize(("before", "after"), [("en", "ru"), ("ru", "en")])
+def test_live_auto_switches_after_language_only_update(client, ctx, monkeypatch, before, after):
+    monkeypatch.setattr(ModelService, "live_transcriber", LIVE_TRANSCRIBER)
+    monkeypatch.setattr(registry, "phonon_available", lambda s: True)
+    monkeypatch.setattr(registry, "installed", lambda *m: set(m) <= {"onnx_asr"})
+    engines = {"en": "phonon", "ru": "parakeet"}
+
+    response = client.put("/api/settings", json={"live_transcriber": "auto", "language": before})
+    assert response.status_code == 200, response.text
+    assert ctx.models.live_transcriber.name == engines[before]
+
+    response = client.put("/api/settings", json={"language": after})
+    assert response.status_code == 200, response.text
+    assert ctx.models.live_transcriber.name == engines[after]
 
 
 def test_system_reports_the_live_engine(client, ctx, monkeypatch):

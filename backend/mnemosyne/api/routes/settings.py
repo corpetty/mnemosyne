@@ -139,6 +139,8 @@ async def get_settings(request: Request, ctx: AppContext = Depends(get_ctx)):
 async def update_settings(update: SettingsUpdate, ctx: AppContext = Depends(get_ctx)):
     current = ctx.settings.model_dump()
     provided = update.model_dump(exclude_unset=True)
+    if "language" in ctx.settings.env_overrides():
+        provided.pop("language", None)
     for key, value in provided.items():
         if key in SECRET_FIELDS:
             if value is None:

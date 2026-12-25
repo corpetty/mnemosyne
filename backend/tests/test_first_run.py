@@ -102,6 +102,23 @@ def test_the_sample_meeting_is_imported_credited_and_transcribed(client, ctx, fa
     assert "summarize" not in kinds
 
 
+def test_system_previews_automatic_engines_without_changing_settings(client, monkeypatch):
+    _machine(monkeypatch, {"onnx_asr", "whisperx", "torch"}, cuda=True)
+    monkeypatch.setattr(registry, "phonon_available", lambda settings: True)
+    saved = {"transcriber": "remote", "live_transcriber": "parakeet", "language": "en"}
+    assert client.put("/api/settings", json=saved).status_code == 200
+
+    def engines(**params):
+        info = client.get("/api/system", params=params).json()
+        return info["transcriber_in_use"], info["live_transcriber_in_use"]
+
+    assert engines(auto_language="en") == ("phonon", "phonon")
+    assert engines(auto_language="ru") == ("whisperx", "parakeet")
+    assert engines(auto_language="") == ("whisperx", "parakeet")
+    assert engines() == ("remote", "parakeet")
+    assert client.get("/api/settings").json()["values"]["language"] == "en"
+
+
 def test_system_says_which_engines_run_here(client, monkeypatch):
     _machine(monkeypatch, {"onnx_asr", "sherpa_onnx"})
     client.put("/api/settings", json={"transcriber": "auto", "diarizer": "auto"})

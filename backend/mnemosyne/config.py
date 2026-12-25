@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -38,6 +39,8 @@ def backend_dir() -> Path:
 
 # Load backend/.env so its variables are visible to the env settings source.
 load_dotenv(backend_dir() / ".env")
+
+_LANGUAGE_ENV = "MNEMOSYNE_LANGUAGE"
 
 
 def default_data_dir() -> Path:
@@ -575,9 +578,17 @@ class Settings(BaseSettings):
         env_settings: PydanticBaseSettingsSource,
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
+    ) -> tuple[Callable[[], dict], ...]:
+        def environment() -> dict:
+            values = env_settings()
+            # LANGUAGE belongs to the desktop locale, not the people speaking.
+            values.pop("language", None)
+            if language := os.environ.get(_LANGUAGE_ENV):
+                values["language"] = language
+            return values
+
         toml = TomlConfigSettingsSource(settings_cls, toml_file=config_file_path())
-        return (init_settings, env_settings, toml)
+        return (init_settings, environment, toml)
 
     # ---- helpers -------------------------------------------------------
 
@@ -626,7 +637,8 @@ class Settings(BaseSettings):
                 if os.environ.get("MNEMOSYNE_DATA_DIR"):
                     names.append(name)
                 continue
-            if os.environ.get(name.upper()):
+            key = _LANGUAGE_ENV if name == "language" else name.upper()
+            if os.environ.get(key):
                 names.append(name)
         return names
 
@@ -753,6 +765,9 @@ def save_settings(settings: Settings, path: Path | None = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = settings.model_dump(mode="json")
     data["data_dir"] = str(settings.data_dir)
+    if os.environ.get(_LANGUAGE_ENV):
+        # A temporary override must not replace the saved preference, even during migration.
+        data["language"] = TomlConfigSettingsSource(Settings, toml_file=path)().get("language")
     # TOML has no null; omitted keys fall back to defaults on load.
     data = {k: v for k, v in data.items() if v is not None}
     tmp = path.with_suffix(".toml.tmp")

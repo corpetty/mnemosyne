@@ -16,6 +16,128 @@ test('settings are saved and survive a reload', async ({ page }) => {
   await expect(page.locator('textarea[placeholder*="->"]')).toHaveValue('Waku\nwalk you -> Waku');
 });
 
+test('spoken language can replace a saved locale and survive a reload', async ({ page }) => {
+  const url = 'http://127.0.0.1:8018/api/settings';
+  const { values } = await (await page.request.get(url)).json();
+  try {
+    await page.request.put(url, { data: { language: 'en_GB' } });
+    const transcription = async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('button', { name: 'Transcription', exact: true }).click();
+    };
+    await openApp(page);
+    await transcription();
+    const language = page.getByRole('combobox', { name: 'Spoken language' });
+    await expect(page.getByLabel('Language code')).toHaveValue('en_GB');
+    await language.selectOption({ label: 'Russian (Русский)' });
+    await expect(page.getByLabel('Language code')).toBeHidden();
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText('Settings saved')).toBeVisible();
+    await page.reload();
+    await transcription();
+    await expect(language).toHaveValue('ru');
+    await page.getByRole('combobox', { name: 'Transcriber', exact: true }).selectOption('whisperx');
+    const model = page.getByLabel('Whisper model');
+    await model.selectOption('medium.en');
+    await expect(page.getByText(/medium\.en is English-only/)).toBeVisible();
+    await model.selectOption('large-v3');
+    await expect(page.getByText(/medium\.en is English-only/)).toBeHidden();
+    await language.selectOption({ label: 'Detect automatically' });
+    await expect(language).toHaveValue('');
+  } finally {
+    await page.request.put(url, { data: { language: values.language } });
+  }
+});
+
+test('spoken language previews Automatic before saving and flags English-only engines', async ({ page }) => {
+  const api = 'http://127.0.0.1:8018/api';
+  const settings = await (await page.request.get(`${api}/settings`)).json();
+  const system = await (await page.request.get(`${api}/system`)).json();
+  Object.assign(settings.values, {
+    language: 'en', transcriber: 'auto', live_transcriber: 'auto', live_transcription: true,
+    whisper_model_size: 'medium.en'
+  });
+  await page.route('**/api/settings', (route) => route.fulfill({ json: settings }));
+  await page.route(/\/api\/system(\?.*)?$/, (route) => {
+    const language = new URL(route.request().url()).searchParams.get('auto_language') ?? 'en';
+    return route.fulfill({ json: {
+      ...system, phonon: true,
+      transcriber_in_use: language === 'en' ? 'phonon' : 'whisperx',
+      live_transcriber_in_use: language === 'en' ? 'phonon' : 'parakeet'
+    } });
+  });
+  await openApp(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const transcription = page.getByRole('button', { name: 'Transcription', exact: true });
+  await transcription.click();
+  const language = page.getByLabel('Spoken language');
+  const transcriber = page.getByRole('combobox', { name: /^Transcriber/ });
+  const model = page.getByLabel('Whisper model');
+  const whisperWarning = page.getByText(/medium\.en is English-only/);
+  const phononWarning = page.getByText(/Phonon-2 is English-only/);
+  await expect(page.getByText('Uses phonon here.')).toBeVisible();
+  await language.selectOption('ru');
+  await expect(page.getByText('Uses whisperx here.')).toBeVisible();
+  await expect(whisperWarning).toBeVisible();
+  await expect(model).toHaveValue('medium.en');
+  await model.selectOption('large-v3');
+  await expect(whisperWarning).toBeHidden();
+  await expect(transcriber).toHaveValue('auto');
+  await model.selectOption('medium.en');
+  await transcriber.selectOption('phonon');
+  await expect(phononWarning).toBeVisible();
+  await expect(whisperWarning).toBeHidden();
+  await transcriber.selectOption('parakeet');
+  await expect(phononWarning).toBeHidden();
+  await expect(model).toBeHidden();
+
+  await page.getByRole('button', { name: 'Recording', exact: true }).click();
+  const live = page.getByRole('combobox', { name: /^Live transcriber/ });
+  await expect(page.getByText('Uses parakeet here.')).toBeVisible();
+  await live.selectOption('phonon');
+  await expect(phononWarning).toBeVisible();
+  await page.getByLabel('Show live transcript while recording').uncheck();
+  await expect(phononWarning).toBeHidden();
+  await page.getByLabel('Show live transcript while recording').check();
+  await transcription.click();
+  await transcriber.selectOption('phonon');
+  await expect(phononWarning).toContainText('final and live transcripts');
+  await transcriber.selectOption('parakeet');
+  await page.getByRole('button', { name: 'Recording', exact: true }).click();
+  await live.selectOption('whisperx');
+  await expect(whisperWarning).toBeVisible();
+  await transcription.click();
+  await expect(whisperWarning).toBeVisible();
+  await expect(model).toHaveValue('medium.en');
+  await language.selectOption('en');
+  await expect(whisperWarning).toBeHidden();
+});
+
+test('a failed spoken language preview clears stale hints but keeps platform settings', async ({ page }) => {
+  const system = await (await page.request.get('http://127.0.0.1:8018/api/system')).json();
+  await page.route(/\/api\/system\?auto_language=/, route => {
+    if (new URL(route.request().url()).searchParams.get('auto_language') === 'ru') {
+      return route.fulfill({ status: 503, json: { detail: 'Unavailable' } });
+    }
+    return route.fulfill({ json: { ...system, platform: 'Darwin 24', transcriber_in_use: 'parakeet' } });
+  });
+  await openApp(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Transcription', exact: true }).click();
+  await page.getByLabel('Spoken language').selectOption('en');
+  await page.getByRole('combobox', { name: /^Transcriber/ }).selectOption('auto');
+  const hint = page.getByText('Uses parakeet here.');
+  await expect(hint).toBeVisible();
+  const failed = page.waitForResponse('**/api/system?auto_language=ru');
+  await page.getByLabel('Spoken language').selectOption('ru');
+  await failed;
+  await expect(hint).toBeHidden();
+  await page.getByRole('button', { name: 'Recording', exact: true }).click();
+  const source = page.getByRole('radiogroup', { name: 'Calendar source' });
+  await expect(source.getByText('No calendar')).toBeVisible();
+  await expect(source.getByText("This computer's calendars")).toBeHidden();
+});
+
 test('the demo provider is the only one listed', async ({ page }) => {
   await openApp(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();

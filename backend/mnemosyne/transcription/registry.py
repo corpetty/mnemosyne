@@ -305,6 +305,7 @@ ENGINE_SETTINGS = (
 
 LIVE_SETTINGS = (
     "live_transcriber",
+    "language",
     "live_rediarize",
     "live_diarizer",
     "live_diarization",

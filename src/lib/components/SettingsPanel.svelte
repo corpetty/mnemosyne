@@ -63,8 +63,8 @@
 	// A main computer that also hosts a team (role stays main): the team section is shown there too.
 	const hostsTeam = $derived(hostsTeamRole ?? !!connectionState.me?.hosts_team);
 	let settings = $state<SettingsResponse | null>(null);
-	// What the engines set to Automatic resolve to on this machine (for the hint beside them).
-	let system = $state<SystemInfo | null>(null);
+	let preview = $state<{ language: string; info: SystemInfo }>();
+	const system = $derived(preview?.info);
 	// The desktop's calendars come from GNOME Online Accounts: not on the Mac.
 	const calendarSources = $derived(
 		[['off', 'No calendar'], ['desktop', "This computer's calendars"], ['ics', 'Private ICS address']].filter(
@@ -150,6 +150,39 @@
 
 	const WHISPER_MODELS = ['tiny', 'base', 'small', 'medium', 'medium.en', 'large-v2', 'large-v3', 'large-v3-turbo'];
 	const COMPUTE_TYPES = ['float16', 'int8', 'float32'];
+	const SPOKEN_LANGUAGES: Record<string, string> = {
+		ru: 'Russian (Русский)', en: 'English', ar: 'Arabic', zh: 'Chinese', nl: 'Dutch',
+		fr: 'French', de: 'German', hi: 'Hindi', it: 'Italian', ja: 'Japanese', ko: 'Korean',
+		pl: 'Polish', pt: 'Portuguese', es: 'Spanish', tr: 'Turkish', uk: 'Ukrainian'
+	};
+	let customLanguage = $state(false);
+
+	// The backend resolves Automatic for the draft, not just the last saved language.
+	$effect(() => {
+		const language = form.language;
+		if (language == null) return;
+		let current = true;
+		const timer = setTimeout(async () => {
+			const info = await getSystemInfo(language).catch(() => null);
+			if (current && info) preview = { language, info };
+		}, customLanguage ? 250 : 0);
+		return () => {
+			current = false;
+			clearTimeout(timer);
+		};
+	});
+
+	const automatic = $derived(preview?.language === form.language ? system : undefined);
+	const finalEngine = $derived(form.transcriber === 'auto' ? automatic?.transcriber_in_use : form.transcriber);
+	const liveEngine = $derived(
+		form.live_transcription && (form.live_transcriber === 'auto' ? automatic?.live_transcriber_in_use : form.live_transcriber)
+	);
+	const usesWhisper = $derived(finalEngine === 'whisperx' || liveEngine === 'whisperx');
+
+	function chooseLanguage(code: string) {
+		customLanguage = code === 'other';
+		form.language = customLanguage ? '' : code;
+	}
 
 	function locked(field: string): boolean {
 		return settings?.env_overrides.includes(field) ?? false;
@@ -160,8 +193,8 @@
 		error = '';
 		try {
 			settings = await getSettings();
-			system = await getSystemInfo().catch(() => null);
 			const v = settings.values;
+			customLanguage = !!v.language && !Object.hasOwn(SPOKEN_LANGUAGES, v.language);
 			useOurServers = v.use_our_servers;
 			ourTouched = false;
 			form = {
@@ -463,6 +496,26 @@
 	const labelClass = 'block text-xs text-gray-500 mb-1';
 </script>
 
+{#snippet languageWarnings(includeFinal: boolean)}
+	{#if form.language && !form.language.toLowerCase().startsWith('en')}
+		{#if (includeFinal ? usesWhisper : liveEngine === 'whisperx') && form.whisper_model_size?.endsWith('.en')}
+			<p class="text-xs text-amber-400" role="status">{form.whisper_model_size} is English-only. Choose a multilingual Whisper model such as large-v3 in Transcription.</p>
+		{/if}
+		{#if (includeFinal && finalEngine === 'phonon') || liveEngine === 'phonon'}
+			<p class="text-xs text-amber-400" role="status">
+				Phonon-2 is English-only.
+				{#if finalEngine === 'phonon' && liveEngine === 'phonon'}
+					Choose another transcriber for the final and live transcripts in Transcription and Recording.
+				{:else if liveEngine === 'phonon'}
+					Choose another live transcriber in Recording.
+				{:else}
+					Choose another transcriber in Transcription.
+				{/if}
+			</p>
+		{/if}
+	{/if}
+{/snippet}
+
 <div class="space-y-6">
 	<nav class="flex flex-wrap gap-1 border-b border-gray-800 pb-2" aria-label="Settings sections">
 		{#each TABS as t (t.id)}
@@ -604,9 +657,10 @@
 							<option value="remote">Remote server</option>
 							<option value="whisperx">WhisperX (GPU, competes with final jobs)</option>
 						</select>
-						{#if form.live_transcriber === 'auto' && system}
-							<span class="text-xs text-gray-500">Uses {system.live_transcriber_in_use} here.</span>
+						{#if form.live_transcriber === 'auto' && automatic}
+							<span class="text-xs text-gray-500">Uses {automatic.live_transcriber_in_use} here.</span>
 						{/if}
+						{@render languageWarnings(false)}
 					</label>
 					<label>
 						<span class={labelClass}>Update interval (seconds)</span>
@@ -844,8 +898,8 @@
 							<option value="phonon">Phonon-2 (English only, CPU, needs phonon installed)</option>
 							<option value="remote">Remote OpenAI-compatible server</option>
 						</select>
-						{#if form.transcriber === 'auto' && system}
-							<span class="text-xs text-gray-500">Uses {system.transcriber_in_use} here.</span>
+						{#if form.transcriber === 'auto' && automatic}
+							<span class="text-xs text-gray-500">Uses {automatic.transcriber_in_use} here.</span>
 						{/if}
 					</label>
 					<label>
@@ -859,7 +913,7 @@
 						</select>
 					</label>
 
-					{#if form.transcriber === 'whisperx'}
+					{#if usesWhisper}
 						<label>
 							<span class={labelClass}>Whisper model</span>
 							<select bind:value={form.whisper_model_size} disabled={locked('whisper_model_size')} class={inputClass}>
@@ -876,7 +930,8 @@
 							<span class={labelClass}>Batch size</span>
 							<input type="number" min="1" max="64" bind:value={form.whisper_batch_size} disabled={locked('whisper_batch_size')} class={inputClass} />
 						</label>
-					{:else if form.transcriber === 'parakeet'}
+					{/if}
+					{#if form.transcriber === 'parakeet'}
 						<label>
 							<span class={labelClass}>Parakeet model (onnx-asr name)</span>
 							<input type="text" bind:value={form.parakeet_model} disabled={locked('parakeet_model')} class={inputClass} />
@@ -956,10 +1011,33 @@
 						</label>
 					{/if}
 
-					<label>
-						<span class={labelClass}>Language (blank = auto)</span>
-						<input type="text" bind:value={form.language} disabled={locked('language')} placeholder="en" class={inputClass} />
-					</label>
+					<div class="space-y-2">
+						<label class="block">
+							<span class={labelClass}>Spoken language</span>
+							<select
+								value={customLanguage ? 'other' : form.language ?? ''}
+								onchange={(e) => chooseLanguage(e.currentTarget.value)}
+								disabled={locked('language')}
+								class={inputClass}
+							>
+								<option value="">Detect automatically</option>
+								{#each Object.entries(SPOKEN_LANGUAGES) as [code, name]}
+									<option value={code}>{name}</option>
+								{/each}
+								<option value="other">Other language…</option>
+							</select>
+						</label>
+						{#if customLanguage}
+							<label class="block">
+								<span class={labelClass}>Language code</span>
+								<input type="text" bind:value={form.language} disabled={locked('language')} placeholder="e.g. sv" class={inputClass} />
+							</label>
+							{#if form.language?.includes('_')}
+								<p class="text-xs text-amber-400">Choose the language spoken in the meeting, not a system locale like en_GB.</p>
+							{/if}
+						{/if}
+						{@render languageWarnings(true)}
+					</div>
 					<label>
 						<span class={labelClass}>Your name in transcripts (mic channel)</span>
 						<input type="text" bind:value={form.local_speaker_name} disabled={locked('local_speaker_name')} class={inputClass} />

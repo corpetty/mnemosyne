@@ -20750,7 +20750,9 @@ export interface operations {
     };
     system_info_api_system_get: {
         parameters: {
-            query?: never;
+            query?: {
+                auto_language?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -20764,6 +20766,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
