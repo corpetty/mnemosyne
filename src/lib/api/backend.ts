@@ -1166,8 +1166,9 @@ export async function removeSyncPeer(id: string): Promise<void> {
   await request(`/api/sync/peers/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export async function getSystemInfo(): Promise<SystemInfo> {
-  return request('/api/system');
+export async function getSystemInfo(autoLanguage?: string): Promise<SystemInfo> {
+  const query = autoLanguage === undefined ? '' : `?auto_language=${encodeURIComponent(autoLanguage)}`;
+  return request(`/api/system${query}`);
 }
 
 export async function getDiagnostics(): Promise<Diagnostics> {

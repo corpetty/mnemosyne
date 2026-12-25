@@ -94,7 +94,7 @@ def _gpu_driver() -> bool:
 
 
 @router.get("/system", response_model=SystemInfo)
-async def system_info(ctx: AppContext = Depends(get_ctx)):
+async def system_info(ctx: AppContext = Depends(get_ctx), auto_language: str | None = None):
     from ...transcription.registry import (
         resolve_diarizer,
         resolve_live_transcriber,
@@ -102,9 +102,15 @@ async def system_info(ctx: AppContext = Depends(get_ctx)):
         resolve_transcriber,
     )
 
+    settings = ctx.settings
+    if auto_language is not None:
+        # Preview Automatic for the unsaved language, including blank (detection).
+        settings = settings.model_copy(
+            update={"language": auto_language, "transcriber": "auto", "live_transcriber": "auto"}
+        )
     # May import torch to see whether CUDA works: not on the event loop.
-    transcriber = await asyncio.to_thread(resolve_transcriber, ctx.settings)
-    live = await asyncio.to_thread(resolve_live_transcriber, ctx.settings)
+    transcriber = await asyncio.to_thread(resolve_transcriber, settings)
+    live = await asyncio.to_thread(resolve_live_transcriber, settings)
     diarizer = await asyncio.to_thread(resolve_diarizer, ctx.settings)
     embedder = await asyncio.to_thread(resolve_speaker_embedder, ctx.settings)
     capture, capture_problem = await asyncio.to_thread(_capture)  # a Mac asks the helper

@@ -453,11 +453,14 @@ once transcribed.
 
 ### `GET /api/system`
 What this machine can do, for the setup wizard: `{gpu_driver, gpu_stack, parakeet, capture, capture_problem, ffmpeg,
-hf_token, onnx_diarizer, transcriber_in_use, diarizer_in_use, speaker_embedder_in_use, platform}`. `gpu_driver` is an NVIDIA
+hf_token, onnx_diarizer, transcriber_in_use, live_transcriber_in_use, diarizer_in_use, speaker_embedder_in_use, platform}`. `gpu_driver` is an NVIDIA
 driver (nvidia-smi or a loadable libcuda); `gpu_stack` means torch and WhisperX are installed;
 `parakeet` means onnx-asr is; `onnx_diarizer` means sherpa-onnx is. `*_in_use` is what runs for the
-current settings (`transcription/registry.py`): `transcriber = "auto"` (the default) is WhisperX
-with a working CUDA GPU, else Parakeet; `diarizer = "auto"` is Nemotron with a GPU, else pyannote
+current settings (`transcription/registry.py`). With `?auto_language=ru` (or `?auto_language=` for
+detection), the two transcriber fields preview Automatic for that language without saving anything.
+Both prefer Phonon-2 for English when available. Otherwise the final transcript uses WhisperX with
+a working CUDA GPU and WhisperX installed, else Parakeet; live uses Parakeet.
+`diarizer = "auto"` is Nemotron with a GPU, else pyannote
 when it is installed and `hf_token` is set, else `onnx` (pyannote segmentation + TitaNet-small on
 the CPU via sherpa-onnx, ~75 MB downloaded into `<data_dir>/models/diarization` on first use), else
 none. A saved engine whose packages are not installed falls back the same way.
@@ -2010,6 +2013,8 @@ user config file (`$XDG_CONFIG_HOME/mnemosyne/config.toml`, or `MNEMOSYNE_CONFIG
 
 Secret values are never returned; `secrets_set` says whether each is configured. `env_overrides` lists
 fields currently forced by the environment (saving them has no effect until the variable is removed).
+For `language`, only a nonempty `MNEMOSYNE_LANGUAGE` overrides the spoken language, not the desktop
+locale `LANGUAGE`. While overridden, `PUT` ignores `language` and preserves the previous TOML value.
 
 ### `PUT /api/settings`
 

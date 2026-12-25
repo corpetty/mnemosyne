@@ -224,11 +224,18 @@ mnemosyne/
 
 ## Configuration
 
-All configuration is via environment variables in `backend/.env`:
+Choose the meeting's **Spoken language** in **Settings → Transcription**. For Russian, select
+**Russian (Русский)** and, if using WhisperX, choose a multilingual model such as `large-v3`.
+The desktop's `LANGUAGE` setting does not control transcription. If you previously set `LANGUAGE`
+for Mnemosyne, use `MNEMOSYNE_LANGUAGE` instead. Removing the override and restarting restores
+the language saved in Settings.
+
+Environment variables (including those in `backend/.env`) override app settings:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HF_TOKEN` | | HuggingFace token for the pyannote diarizer (voice profiles work without it) |
+| `MNEMOSYNE_LANGUAGE` | | Spoken language code (e.g. `ru` or `en`); leave unset to use the app setting |
 | `WHISPER_MODEL_SIZE` | `medium.en` | WhisperX model size (`base`, `small`, `medium`, `large-v2`, `large-v3`) |
 | `WHISPER_COMPUTE_TYPE` | `float16` | Compute type (`float16`, `int8`) |
 | `WHISPER_BATCH_SIZE` | `8` | Batch size for transcription (lower = less VRAM) |
